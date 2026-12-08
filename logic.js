@@ -13,11 +13,32 @@
   }
   function find(slot, id) { return slot.stops.filter(function (s) { return s.id === id; })[0]; }
   function drop(s) { delete s.alt; delete s.pick; }
-  /* Scioglie i gruppi con meno di 2 voci. */
+  /* Blocchi consecutivi: una tappa sola oppure tutte le voci di un gruppo. */
+  function blocks(stops) {
+    var out = [], by = {};
+    stops.forEach(function (s) {
+      if (s.alt && by[s.alt]) by[s.alt].push(s);
+      else { var b = [s]; out.push(b); if (s.alt) by[s.alt] = b; }
+    });
+    return out;
+  }
+  function flat(list) { return [].concat.apply([], list); }
+  function move(slot, id, dir) {
+    var t = find(slot, id);
+    if (!t) return;
+    var list = blocks(slot.stops), i = 0;
+    while (list[i].indexOf(t) < 0) i++;
+    var b = list[i], k = b.indexOf(t);
+    if (b[k + dir]) { b[k] = b[k + dir]; b[k + dir] = t; }
+    else if (list[i + dir]) { list[i] = list[i + dir]; list[i + dir] = b; }
+    slot.stops.splice.apply(slot.stops, [0, slot.stops.length].concat(flat(list)));
+  }
+  /* Scioglie i gruppi con meno di 2 voci e tiene vicine le voci rimaste. */
   function normalize(slot) {
     var n = {};
     slot.stops.forEach(function (s) { if (s.alt) n[s.alt] = (n[s.alt] || 0) + 1; });
     slot.stops.forEach(function (s) { if (!s.alt || n[s.alt] < 2) drop(s); });
+    slot.stops.splice.apply(slot.stops, [0, slot.stops.length].concat(flat(blocks(slot.stops))));
   }
   function link(slot, idA, idB, newId) {
     var a = find(slot, idA), b = find(slot, idB);
@@ -49,7 +70,7 @@
     stops.forEach(function (s) { if (s.alt && (!keep[s.alt] || s.pick)) keep[s.alt] = s; });
     return stops.filter(function (s) { return !s.alt || keep[s.alt] === s; });
   }
-  var api = { safeUrl: safeUrl, attachments: attachments, normalize: normalize, link: link, unlink: unlink, choose: choose, routeStops: routeStops };
+  var api = { safeUrl: safeUrl, attachments: attachments, normalize: normalize, link: link, unlink: unlink, choose: choose, routeStops: routeStops, blocks: blocks, move: move };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TripLogic = api;
 })(this);

@@ -49,3 +49,16 @@ test('il percorso usa la scelta, altrimenti la prima voce', () => {
   L.choose(s, 'B');
   assert.deepStrictEqual(L.routeStops(s.stops).map(x => x.id), ['B', 'C']);
 });
+test('normalize tiene vicine le voci dello stesso gruppo', () => {
+  const s = slot(); L.link(s, 'A', 'C', 'g'); L.normalize(s);
+  assert.deepStrictEqual(s.stops.map(x => x.id), ['A', 'C', 'B']);
+});
+test('move scambia dentro il gruppo e scavalca il gruppo intero da fuori', () => {
+  const ids = s => s.stops.map(x => x.id).join('');
+  const s = slot(); L.link(s, 'A', 'B', 'g');
+  L.move(s, 'C', -1); assert.strictEqual(ids(s), 'CAB');
+  L.move(s, 'C', 1); assert.strictEqual(ids(s), 'ABC');
+  L.move(s, 'B', -1); assert.strictEqual(ids(s), 'BAC');
+  L.move(s, 'A', 1); assert.strictEqual(ids(s), 'CBA');
+  L.move(s, 'C', -1); assert.strictEqual(ids(s), 'CBA');
+});

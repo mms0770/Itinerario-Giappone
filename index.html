@@ -270,6 +270,12 @@ textarea{resize:vertical;min-height:70px}
 .bar i{display:block;height:100%;background:var(--ok)}
 .sw{width:46px;height:12px;vertical-align:middle;margin-right:8px;overflow:visible}
 .gm{text-decoration:none;display:inline-flex;align-items:center}
+.altbox{list-style:none;border:1.5px dashed var(--line);border-radius:7px;padding:6px 4px 2px;margin:6px 0}
+.alt-h{font:600 11px var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);padding:0 6px}
+.altbox .stops{margin:0}
+.stop.unpicked h4,.stop.unpicked .note,.stop.unpicked .tag,.stop.unpicked .badge{opacity:.45}
+.lmk.undecided svg *:not(text){stroke-dasharray:3 2}
+.lmk.unpicked{opacity:.4}
 .stop.dragging{opacity:.4}
 .stop.dropbefore{box-shadow:0 -3px 0 var(--accent)}
 .stop.dropafter{box-shadow:0 3px 0 var(--accent)}
@@ -290,6 +296,7 @@ textarea{resize:vertical;min-height:70px}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="config.js"></script>
+<script src="logic.js"></script>
 </head>
 <body>
 <div class="app" id="app" hidden>
@@ -361,6 +368,7 @@ textarea{resize:vertical;min-height:70px}
         <div class="field"><label for="f-day">Giorno</label><select id="f-day"></select></div>
       </div>
       <div class="field"><label for="f-slot">Fascia del giorno</label><select id="f-slot"></select></div>
+      <div class="field"><label for="f-alt">Alternativa a…</label><select id="f-alt"></select></div>
       <div class="field"><label for="f-note">Note</label><textarea id="f-note"></textarea></div>
       <div class="field"><label for="f-bk">Prenotazione (orario, persone, numero)</label><textarea id="f-bk" rows="2"></textarea></div>
       <div class="field"><label for="f-bu">Link alla conferma</label><input id="f-bu" type="url" autocomplete="off" inputmode="url" placeholder="https://"></div>
@@ -525,6 +533,18 @@ function visibleGeo(d){
   d.slots.forEach(function(sl){sl.stops.forEach(function(s){if(hasGeo(s)&&ui.layers[layerOf(s.c)]&&!(ui.hideDone&&s.done))out.push({s:s,slot:sl})})});
   return out;
 }
+function groupPicked(sl,s){return sl.stops.some(function(x){return x.alt===s.alt&&x.pick})}
+function altState(sl,s){return !s.alt?'':(!groupPicked(sl,s)?'undecided':(s.pick?'picked':'unpicked'))}
+function stopList(d,sl,nums,hide){
+  var h='';
+  TripLogic.blocks(sl.stops).forEach(function(b){
+    var rows='';
+    b.forEach(function(s){if(!(hide&&s.done))rows+=stopRow(d,sl,s,sl.stops.indexOf(s),sl.stops.length,nums)});
+    if(!rows)return;
+    h+=b[0].alt?'<li class="altbox"><div class="alt-h">'+(groupPicked(sl,b[0])?'Scelta fatta':'Da decidere: uno tra')+'</div><ul class="stops">'+rows+'</ul></li>':rows;
+  });
+  return h;
+}
 function numbering(d){var m={},n=0;visibleGeo(d).forEach(function(o){n++;m[o.s.id]=n});return m}
 function fmtDate(iso,o){var a=iso.split('-');return new Date(Date.UTC(+a[0],+a[1]-1,+a[2])).toLocaleDateString('it-IT',Object.assign({timeZone:'UTC'},o))}
 function uid(){return 'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
@@ -667,14 +687,14 @@ function resolveConflict(){
     if(r&&r.data&&valid(r.data)){
       dirty=false;state=r.data;serverVersion=r.version;cacheWrite();
       var reapplied=false;
-      Object.keys(pendingDone).forEach(function(id){var f=findStop(id);if(f&&!!f.stop.done!==pendingDone[id]){f.stop.done=pendingDone[id];reapplied=true}});
+      Object.keys(pendingDone).forEach(function(id){var f=findStop(id);if(f&&!!f.stop.done!==pendingDone[id]){f.stop.done=pendingDone[id];if(f.stop.done&&f.stop.alt&&!f.stop.pick)TripLogic.choose(f.slot,id);reapplied=true}});
       if(reapplied){render();queueSave();return}
       render();setSave('ok');
       toast("Un'altra modifica è arrivata nel frattempo. Ho caricato la versione aggiornata: rifai la tua ultima modifica.");
     }
   }).catch(onErr);
 }
-function commit(){queueSave();render()}
+function commit(){state.days.forEach(function(d){d.slots.forEach(TripLogic.normalize)});queueSave();render()}
 
 $('#gateForm').addEventListener('submit',function(e){
   e.preventDefault();
@@ -750,7 +770,7 @@ var IC={
 /* ---------- rendering ---------- */
 function render(){renderHeader();renderRail();renderChips();renderList();drawMap()}
 
-function dayProg(d){var t=0,n=0;d.slots.forEach(function(sl){sl.stops.forEach(function(s){t++;if(s.done)n++})});return {t:t,n:n}}
+function dayProg(d){var t=0,n=0;d.slots.forEach(function(sl){TripLogic.routeStops(sl.stops).forEach(function(s){t++;if(s.done)n++})});return {t:t,n:n}}
 function allProg(){var t=0,n=0;state.days.forEach(function(d){var p=dayProg(d);t+=p.t;n+=p.n});return {t:t,n:n}}
 
 function renderHeader(){
@@ -789,7 +809,7 @@ function gmapsStop(s){
 }
 /* Percorso del giorno su Google Maps. Con todo=true salta le tappe già fatte. */
 function gmapsDay(d,todo){
-  var pts=[];d.slots.forEach(function(sl){sl.stops.forEach(function(s){if(isPrimary(s.c)&&hasGeo(s)&&!(todo&&s.done))pts.push(s.lat+','+s.lng)})});
+  var pts=[];d.slots.forEach(function(sl){TripLogic.routeStops(sl.stops).forEach(function(s){if(isPrimary(s.c)&&hasGeo(s)&&!(todo&&s.done))pts.push(s.lat+','+s.lng)})});
   var out=[];pts.forEach(function(p,i){if(i===0||p!==pts[i-1])out.push(p)});
   if(out.length<2)return '';
   return 'https://www.google.com/maps/dir/'+out.slice(0,10).join('/');
@@ -830,7 +850,7 @@ function listToday(){
     h+='<section class="slot" data-slot="'+sl.id+'"><div class="slot-h"><h3>'+esc(sl.name)+'</h3><span class="time">'+esc(sl.time)+'</span></div>';
     if(sl.mezzi)h+='<div class="mezzi"><span class="lbl">Mezzi</span><span>'+esc(sl.mezzi)+'</span></div>';
     h+='<ul class="stops">';
-    sl.stops.forEach(function(s,k){if(!(ui.hideDone&&s.done))h+=stopRow(d,sl,s,k,sl.stops.length,nums)});
+    h+=stopList(d,sl,nums,ui.hideDone);
     h+='</ul></section>';
   });
   return h+'</div>';
@@ -844,11 +864,12 @@ function stopRow(d,sl,s,idx,total,nums){
   else if(geo)badge='<span class="badge off" title="Nascosto sulla mappa">·</span>';
   else badge='<span class="badge nogeo" title="Senza posizione"></span>';
   var focus=ui.focus&&ui.focus.stop===s.id;
-  var h='<li class="stop dc'+(focus?' focus':'')+(done?' done':'')+'" style="--h:'+hueOf(d.id)+'" data-stop="'+s.id+'" tabindex="0"'+(ui.edit?' draggable="true"':'')+'>'+badge+'<div style="min-width:0"><div class="stop-top"><h4>'+esc(s.n)+'</h4><span class="tag '+s.c+'">'+esc(mv?modeLabel(s.mode):CATS[s.c])+'</span>'+(mv&&s.ov?'<span class="tag t">Notturno</span>':'')+'</div>';
+  var h='<li class="stop dc'+(focus?' focus':'')+(done?' done':'')+(altState(sl,s)==='unpicked'?' unpicked':'')+'" style="--h:'+hueOf(d.id)+'" data-stop="'+s.id+'" tabindex="0"'+(ui.edit?' draggable="true"':'')+'>'+badge+'<div style="min-width:0"><div class="stop-top"><h4>'+esc(s.n)+'</h4><span class="tag '+s.c+'">'+esc(mv?modeLabel(s.mode):CATS[s.c])+'</span>'+(mv&&s.ov?'<span class="tag t">Notturno</span>':'')+'</div>';
   if(mv)h+='<p class="note">'+modeSwatch(s.mode)+esc(s.dur||'')+'</p>';
   if(s.t)h+='<p class="note">'+esc(s.t)+'</p>';
   if(s.bk)h+='<p class="note bk"><strong>Prenotazione</strong> '+esc(s.bk)+(s.bu?' · <a href="'+esc(s.bu)+'" target="_blank" rel="noopener">Apri la conferma</a>':'')+'</p>';
   h+='<div class="stop-actions">';
+  if(s.alt)h+='<button type="button" class="btn small'+(s.pick?' primary':'')+'" data-act="choose" data-stop="'+s.id+'" aria-pressed="'+!!s.pick+'">'+(s.pick?'Scelta ✓ (annulla)':'Scelgo')+'</button>';
   if(mv){var mu=gmapsMove(s);if(mu)h+='<a href="'+mu+'" target="_blank" rel="noopener">Indicazioni su Google Maps</a>'}
   else h+='<a href="'+gmapsStop(s)+'" target="_blank" rel="noopener">Google Maps</a>';
   if(!mv&&!geo)h+='<span class="nogeo-note">Senza posizione sulla mappa</span><button type="button" class="btn small edit-only" data-act="place" data-stop="'+s.id+'">Posiziona</button>';
@@ -882,7 +903,7 @@ function listDay(d){
       h+='<div class="mezzi"><span class="lbl">Mezzi</span><span>'+esc(sl.mezzi)+'</span></div>';
     }
     h+='<ul class="stops">';
-    sl.stops.forEach(function(s,k){h+=stopRow(d,sl,s,k,sl.stops.length,nums)});
+    h+=stopList(d,sl,nums,false);
     h+='</ul><div class="addrow edit-only"><button type="button" class="btn small" data-act="add" data-slot="'+sl.id+'">+ Aggiungi tappa</button></div></section>';
   });
   h+='<div class="dayfoot">'+(prev?'<button type="button" class="btn" data-day="'+prev.id+'">← Giorno '+i+'</button>':'<span></span>')+(next?'<button type="button" class="btn" data-day="'+next.id+'">Giorno '+(i+2)+' →</button>':'<span></span>')+'</div><div class="addrow edit-only"><button type="button" class="btn small" data-act="add-day">+ Aggiungi giorno alla fine</button></div></div>';
@@ -927,10 +948,10 @@ function flyTo(t,animate){
 }
 function resize(){MAP.invalidateSize();if(!resize.done&&state){resize.done=true;fitCurrent(false)}}
 function schedule(){drawMap()}
-function markerIcon(c,prim,n,all,focus,done){
+function markerIcon(c,prim,n,all,focus,done,alt){
   var r=all?6:10,S=2*(r+7);
   var html='<svg width="'+S+'" height="'+S+'" viewBox="'+(-S/2)+' '+(-S/2)+' '+S+' '+S+'" overflow="visible">'+(focus?'<circle class="ring" r="'+(r+5)+'"/>':'')+shapeSvg(c,r)+(all?'':'<text class="num" y="4">'+n+'</text>')+'</svg>';
-  return L.divIcon({className:'lmk c-'+c+(prim?'':' sec')+(done?' done':''),html:html,iconSize:[S,S],iconAnchor:[S/2,S/2]});
+  return L.divIcon({className:'lmk c-'+c+(prim?'':' sec')+(done?' done':'')+(alt?' '+alt:''),html:html,iconSize:[S,S],iconAnchor:[S/2,S/2]});
 }
 function drawMap(){
   if(!MAP)return;
@@ -938,11 +959,12 @@ function drawMap(){
   var all=ui.sel==='all',days=all?state.days:[getDay(ui.sel)||state.days[0]],focusId=ui.focus&&ui.focus.stop;
   days.forEach(function(d){
     var geo=visibleGeo(d);
-    if(geo.length>1)L.polyline(geo.map(function(o){return [o.s.lat,o.s.lng]}),{color:hueColor(d.id),weight:all?3:4,opacity:all?0.5:0.85,interactive:false}).addTo(LAY);
+    var line=geo.filter(function(o){return TripLogic.routeStops(o.slot.stops).indexOf(o.s)>=0});
+    if(line.length>1)L.polyline(line.map(function(o){return [o.s.lat,o.s.lng]}),{color:hueColor(d.id),weight:all?3:4,opacity:all?0.5:0.85,interactive:false}).addTo(LAY);
     var nums=numbering(d);
     geo.forEach(function(o){
       var s=o.s,f=s.id===focusId;
-      var m=L.marker([s.lat,s.lng],{icon:markerIcon(s.c,isPrimary(s.c),nums[s.id],all,f,!!s.done),title:s.n,keyboard:true,zIndexOffset:f?1000:0});
+      var m=L.marker([s.lat,s.lng],{icon:markerIcon(s.c,isPrimary(s.c),nums[s.id],all,f,!!s.done,altState(o.slot,s)),title:s.n,keyboard:true,zIndexOffset:f?1000:0});
       m.on('click',function(){pinSelectIds(d.id,s.id)});
       if(f)m.bindTooltip(esc(s.n),{permanent:true,direction:'right',offset:[12,0],className:'mlabel'});
       m.addTo(LAY);
@@ -1028,6 +1050,7 @@ $('#list').addEventListener('keydown',function(e){
 function toggleDone(id){
   var f=findStop(id);if(!f)return;
   f.stop.done=!f.stop.done;
+  if(f.stop.done&&f.stop.alt&&!f.stop.pick)TripLogic.choose(f.slot,id);
   pendingDone[id]=!!f.stop.done;
   commit();
 }
@@ -1081,26 +1104,29 @@ function moveStopTo(id,slotId,targetId,before){
   commit();
 }
 
+/* Per «Annulla» dopo un'eliminazione: rimette i gruppi di alternative com'erano. */
+function altSnapshot(sl){return sl.stops.filter(function(s){return s.alt}).map(function(s){return {id:s.id,alt:s.alt,pick:s.pick}})}
+function altRestore(sl,snap){snap.forEach(function(g){sl.stops.forEach(function(s){if(s.id===g.id){s.alt=g.alt;if(g.pick)s.pick=true}})})}
 function doAct(a,btn){
   var id=btn.getAttribute('data-stop'),f=id?findStop(id):null,d=getDay(ui.sel);
   if(a==='done'){toggleDone(id);return}
+  if(a==='choose'){if(f){TripLogic.choose(f.slot,id);commit()}return}
   if(a==='add-day'){addDay();return}
   if(a==='del-day'){delDay(d);return}
   if(a==='day-left'||a==='day-right'){if(d)moveDay(d.id,a==='day-left'?-1:1);return}
   if(a==='up'||a==='down'){
-    if(!f)return;var arr=f.slot.stops,i=f.index,j=a==='up'?i-1:i+1;
-    if(j<0||j>=arr.length)return;
-    var t=arr[i];arr[i]=arr[j];arr[j]=t;commit();return;
+    if(!f)return;
+    TripLogic.move(f.slot,id,a==='up'?-1:1);commit();return;
   }
   if(a==='del'){
     if(!f)return;
-    var removed={dayId:f.day.id,slotId:f.slot.id,index:f.index,stop:f.stop};
+    var removed={dayId:f.day.id,slotId:f.slot.id,index:f.index,stop:f.stop},groups=altSnapshot(f.slot);
     f.slot.stops.splice(f.index,1);
     if(ui.focus&&ui.focus.stop===id)ui.focus=null;
     commit();
     toast('«'+removed.stop.n+'» eliminata','Annulla',function(){
       var dd=getDay(removed.dayId),sl=dd&&dd.slots.filter(function(s){return s.id===removed.slotId})[0];
-      if(sl){sl.stops.splice(Math.min(removed.index,sl.stops.length),0,removed.stop);commit()}
+      if(sl){sl.stops.splice(Math.min(removed.index,sl.stops.length),0,removed.stop);altRestore(sl,groups);commit()}
     });return;
   }
   if(a==='edit'){openForm({mode:'edit',stopId:id});return}
@@ -1146,6 +1172,13 @@ function fillSlots(dayId,sel){
   var d=getDay(dayId);
   $('#f-slot').innerHTML=d.slots.map(function(s){return '<option value="'+s.id+'"'+(s.id===sel?' selected':'')+'>'+esc(s.name+' ('+s.time+')')+'</option>'}).join('');
 }
+function fillAlt(){
+  var d=getDay($('#f-day').value),slotId=$('#f-slot').value,me=ui.form&&ui.form.stopId;
+  var sl=d.slots.filter(function(s){return s.id===slotId})[0]||d.slots[0];
+  var own=sl.stops.filter(function(s){return s.id===me})[0];
+  var cur=own&&own.alt?sl.stops.filter(function(s){return s!==own&&s.alt===own.alt})[0]:null;
+  $('#f-alt').innerHTML='<option value="">Nessuna</option>'+sl.stops.filter(function(s){return s.id!==me&&s.c!=='m'}).map(function(s){return '<option value="'+s.id+'"'+(cur===s?' selected':'')+'>'+esc(s.n)+'</option>'}).join('');
+}
 function openForm(o,pickNow){
   var f=o.mode==='edit'?findStop(o.stopId):null;
   var dayId=f?f.day.id:o.dayId,slotId=f?f.slot.id:o.slotId;
@@ -1159,6 +1192,7 @@ function openForm(o,pickNow){
   $('#f-cat').innerHTML=Object.keys(CATS).map(function(k){return '<option value="'+k+'"'+(f&&f.stop.c===k?' selected':'')+'>'+CATS[k]+'</option>'}).join('');
   $('#f-day').innerHTML=state.days.map(function(d,i){return '<option value="'+d.id+'"'+(d.id===dayId?' selected':'')+'>Giorno '+(i+1)+' · '+esc(fmtDate(d.date,{day:'numeric',month:'short'}))+'</option>'}).join('');
   fillSlots(dayId,slotId);
+  fillAlt();
   $('#f-coord').value=hasGeo(ui.form)||(typeof ui.form.lat==='number')?ui.form.lat.toFixed(5)+', '+ui.form.lng.toFixed(5):'';
   $('#f-delete').hidden=o.mode!=='edit';
   updateFormKind();
@@ -1175,7 +1209,8 @@ function updateCoordUI(){
   $('#gmSearch').href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(($('#f-name').value||'')+' Japan');
 }
 function closeForm(){ui.form=null;ui.pick=false;sheet.hidden=true;sheet.classList.remove('picking');wrap.classList.remove('picking');drawMap()}
-$('#f-day').addEventListener('change',function(){fillSlots(this.value)});
+$('#f-day').addEventListener('change',function(){fillSlots(this.value);fillAlt()});
+$('#f-slot').addEventListener('change',fillAlt);
 function updateFormKind(){var m=$('#f-cat').value==='m';$('#nameField').hidden=m;$('#mvFields').hidden=!m;$('#geoField').hidden=m}
 $('#f-cat').addEventListener('change',updateFormKind);
 $('#f-name').addEventListener('input',updateCoordUI);
@@ -1243,10 +1278,15 @@ $('#f-delete').addEventListener('click',function(){
   f.slot.stops.splice(f.index,1);if(ui.focus&&ui.focus.stop===fm.stopId)ui.focus=null;
   closeForm();commit();
 });
+function setAlt(sl,st,other){
+  if(!other){if(st.alt)TripLogic.unlink(sl,st.id);return}
+  var o=sl.stops.filter(function(s){return s.id===other})[0];
+  if(o&&!(st.alt&&o.alt===st.alt))TripLogic.link(sl,st.id,other,uid());
+}
 function setBk(st,b,u){if(b)st.bk=b;else delete st.bk;if(u)st.bu=u;else delete st.bu}
 $('#stopForm').addEventListener('submit',function(e){
   e.preventDefault();
-  var fm=ui.form,c=$('#f-cat').value,dayId=$('#f-day').value,slotId=$('#f-slot').value,note=$('#f-note').value.trim();
+  var fm=ui.form,altv=$('#f-alt').value,c=$('#f-cat').value,dayId=$('#f-day').value,slotId=$('#f-slot').value,note=$('#f-note').value.trim();
   var name=$('#f-name').value.trim(),mvd=null,bkv=$('#f-bk').value.trim(),buv=$('#f-bu').value.trim();
   if(c==='m'){
     mvd={mode:$('#f-mode').value,from:$('#f-from').value.trim(),to:$('#f-to').value.trim(),dur:$('#f-dur').value.trim(),ov:$('#f-ov').checked};
@@ -1263,10 +1303,12 @@ $('#stopForm').addEventListener('submit',function(e){
     var f=findStop(fm.stopId);
     if(f){
       f.stop.n=name;f.stop.c=c;f.stop.t=note;f.stop.lat=lat;f.stop.lng=lng;applyMv(f.stop);setBk(f.stop,bkv,buv);
-      if(f.day.id!==d.id||f.slot.id!==sl.id){f.slot.stops.splice(f.index,1);sl.stops.push(f.stop)}
+      if(f.day.id!==d.id||f.slot.id!==sl.id){TripLogic.unlink(f.slot,f.stop.id);f.slot.stops.splice(f.slot.stops.indexOf(f.stop),1);sl.stops.push(f.stop)}
+      setAlt(sl,f.stop,altv);
     }
   }else{
     var ns={id:uid(),c:c,n:name,t:note,lat:lat,lng:lng};applyMv(ns);setBk(ns,bkv,buv);sl.stops.push(ns);
+    setAlt(sl,ns,altv);
     ui.focus={day:d.id,stop:ns.id};
   }
   var go=d.id;
@@ -1290,11 +1332,12 @@ function exportText(){
       if(sl.mezzi)L.push('  Mezzi: '+sl.mezzi);
       sl.stops.forEach(function(s){
         var mark=s.done?'   ✓ ':'   - ';
+        var alt=s.alt?(s.pick?' (scelta)':' (alternativa)'):'';
         if(s.c==='m'){
           var extra=[];if(s.dur)extra.push(s.dur);if(s.ov)extra.push('notturno');
           L.push(mark+'['+modeLabel(s.mode)+'] '+s.n+(extra.length?' ('+extra.join(', ')+')':'')+(s.t?': '+s.t:''));
         }else{
-          L.push(mark+'['+CATS[s.c]+'] '+s.n+(s.t?': '+s.t:'')+(hasGeo(s)?' ('+s.lat+', '+s.lng+')':''));
+          L.push(mark+'['+CATS[s.c]+'] '+s.n+alt+(s.t?': '+s.t:'')+(hasGeo(s)?' ('+s.lat+', '+s.lng+')':''));
         }
       });
     });
