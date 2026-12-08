@@ -276,6 +276,10 @@ textarea{resize:vertical;min-height:70px}
 .stop.unpicked h4,.stop.unpicked .note,.stop.unpicked .tag,.stop.unpicked .badge{opacity:.45}
 .lmk.undecided svg *:not(text){stroke-dasharray:3 2}
 .lmk.unpicked{opacity:.4}
+.atts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.att{border:1px solid var(--accent);color:var(--accent);background:var(--surface);border-radius:5px;padding:4px 10px;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer;min-height:32px;display:inline-flex;align-items:center;overflow-wrap:anywhere}
+.att-row{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:14px;overflow-wrap:anywhere}
+.att-filebtn{justify-self:start;display:inline-flex;align-items:center;font-weight:500!important}
 .stop.dragging{opacity:.4}
 .stop.dropbefore{box-shadow:0 -3px 0 var(--accent)}
 .stop.dropafter{box-shadow:0 3px 0 var(--accent)}
@@ -371,7 +375,14 @@ textarea{resize:vertical;min-height:70px}
       <div class="field"><label for="f-alt">Alternativa a…</label><select id="f-alt"></select></div>
       <div class="field"><label for="f-note">Note</label><textarea id="f-note"></textarea></div>
       <div class="field"><label for="f-bk">Prenotazione (orario, persone, numero)</label><textarea id="f-bk" rows="2"></textarea></div>
-      <div class="field"><label for="f-bu">Link alla conferma</label><input id="f-bu" type="url" autocomplete="off" inputmode="url" placeholder="https://"></div>
+      <div class="field">
+        <span>Biglietti e allegati</span>
+        <div id="attList"></div>
+        <input id="att-label" type="text" autocomplete="off" aria-label="Nome dell'allegato" placeholder="Nome (es. Biglietto Flavia)">
+        <div class="coordline"><input id="att-url" type="url" autocomplete="off" inputmode="url" aria-label="Link del biglietto" placeholder="https://"><button class="btn small" type="button" id="att-add-link">+ Link</button></div>
+        <label class="btn small att-filebtn">+ File (PDF, JPG, PNG)<input id="att-file" type="file" class="sr-only" accept="application/pdf,image/jpeg,image/png"></label>
+        <span class="coordstat" id="attStat" role="status"></span>
+      </div>
       <div class="field" id="geoField">
         <label for="f-coord">Posizione sulla mappa</label>
         <div class="coordline">
@@ -443,6 +454,15 @@ textarea{resize:vertical;min-height:70px}
       <div class="field"><label for="mNotes">Note del viaggio</label><textarea id="mNotes"></textarea></div>
       <div class="sheet-actions"><span></span><div class="grp"><button class="btn" type="button" id="metaCancel">Annulla</button><button class="btn primary" type="submit">Salva</button></div></div>
     </form>
+  </div>
+</div>
+
+<div class="sheet" id="viewer" hidden>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="viewerTitle">
+    <h2 id="viewerTitle">Allegato</h2>
+    <p class="help" id="viewerMsg" role="status"></p>
+    <img id="viewerImg" alt="" hidden>
+    <div class="sheet-actions"><button class="btn" type="button" id="viewerClose">Chiudi</button><div class="grp" id="viewerLinks" hidden><a class="btn gm" id="viewerSave">Salva</a><a class="btn primary gm" id="viewerOpen" target="_blank" rel="noopener">Apri il file</a></div></div>
   </div>
 </div>
 
@@ -673,6 +693,7 @@ function flushSave(){
   var snap=JSON.stringify(state),pd=Object.assign({},pendingDone);
   rpc('save_trip',{pw:pw,new_data:JSON.parse(snap),base_version:serverVersion}).then(function(r){
     saving=false;serverVersion=r.version;
+    flushRemove();
     Object.keys(pd).forEach(function(k){if(pendingDone[k]===pd[k])delete pendingDone[k]});
     if(JSON.stringify(state)!==snap){queueSave()}
     else{dirty=false;cacheWrite();setSave('ok')}
@@ -685,7 +706,7 @@ function flushSave(){
 function resolveConflict(){
   rpc('get_trip',{pw:pw}).then(function(r){
     if(r&&r.data&&valid(r.data)){
-      dirty=false;state=r.data;serverVersion=r.version;cacheWrite();
+      dirty=false;state=r.data;serverVersion=r.version;cacheWrite();pendingRemove=[];
       var reapplied=false;
       Object.keys(pendingDone).forEach(function(id){var f=findStop(id);if(f&&!!f.stop.done!==pendingDone[id]){f.stop.done=pendingDone[id];if(f.stop.done&&f.stop.alt&&!f.stop.pick)TripLogic.choose(f.slot,id);reapplied=true}});
       if(reapplied){render();queueSave();return}
@@ -820,6 +841,100 @@ function gmapsMove(s){
 }
 function modeSwatch(mode){return '<svg class="sw" viewBox="0 0 46 12" width="46" height="12" aria-hidden="true">'+lineSvg(mode,2,6,44,6,'currentColor',0.5)+'</svg>'}
 
+/* ---------- biglietti e allegati ---------- */
+var MIMES={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'};
+var MAX_FILE=10485760,pendingRemove=[],viewerUrl='',viewerSeq=0;
+function attRow(s){
+  var h=TripLogic.attachments(s).map(function(a){
+    if(a.path)return '<button type="button" class="att" data-act="att-open" data-stop="'+s.id+'" data-att="'+esc(a.id)+'">📄 '+esc(a.label)+'</button>';
+    var u=TripLogic.safeUrl(a.url);
+    return u?'<a class="att" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">🎫 '+esc(a.label)+'</a>':'';
+  }).join('');
+  return h?'<div class="atts">'+h+'</div>':'';
+}
+function fileApi(body){
+  body.pw=pw;
+  return fetch(String(CFG.url).replace(/\/$/,'')+'/functions/v1/ticket-files',{method:'POST',headers:{'apikey':CFG.key,'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){
+    return r.json().catch(function(){return {}}).then(function(j){
+      if(r.ok)return j;
+      throw new Error(j.error||('http_'+r.status));
+    });
+  });
+}
+function removeFile(path){fileApi({action:'delete',path:path}).catch(function(){})}
+function usedPath(path){return state.days.some(function(d){return d.slots.some(function(sl){return sl.stops.some(function(s){return (s.att||[]).some(function(a){return a.path===path})})})})}
+function flushRemove(){var l=pendingRemove;pendingRemove=[];l.forEach(function(p){if(!usedPath(p))removeFile(p)})}
+function renderAttList(){
+  $('#attList').innerHTML=ui.form.att.map(function(a,i){return '<div class="att-row"><span>'+(a.path?'📄 ':'🎫 ')+esc(a.label)+'</span><button type="button" class="btn small danger" data-rm="'+i+'">Rimuovi allegato</button></div>'}).join('');
+}
+function addLink(){
+  var u=TripLogic.safeUrl($('#att-url').value);
+  if(!u){$('#attStat').textContent='Il link deve iniziare con https:// o http://';return false}
+  ui.form.att.push({id:uid(),label:$('#att-label').value.trim()||'Biglietto',url:u});
+  $('#att-label').value='';$('#att-url').value='';$('#attStat').textContent='';renderAttList();
+  return true;
+}
+function addFile(file){
+  var fm=ui.form,st=$('#attStat');
+  if(!MIMES[file.type]){st.textContent='Sono ammessi solo PDF, JPG e PNG';return}
+  if(!file.size||file.size>MAX_FILE){st.textContent='Il file deve essere al massimo di 10 MB';return}
+  var label=$('#att-label').value.trim()||file.name.replace(/\.[^.]+$/,''),path='';
+  fm.uploading=true;st.textContent='Caricamento…';
+  fileApi({action:'upload',mime:file.type,size:file.size}).then(function(r){
+    path=r.path;
+    return fetch(r.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type},body:file});
+  }).then(function(r){
+    if(!r.ok)throw new Error('upload');
+    fm.uploading=false;
+    if(ui.form!==fm){removeFile(path);return}
+    fm.added.push(path);fm.att.push({id:uid(),label:label,path:path,mime:file.type,size:file.size});
+    $('#att-label').value='';st.textContent='File caricato: premi Salva';renderAttList();
+  }).catch(function(e){
+    fm.uploading=false;
+    if(e&&e.message==='wrong_password'){onErr(e);return}
+    if(ui.form===fm)st.textContent='Caricamento non riuscito: controlla la rete e riprova';
+  });
+}
+$('#att-add-link').addEventListener('click',addLink);
+$('#att-file').addEventListener('change',function(){var f=this.files&&this.files[0];if(f&&ui.form)addFile(f);this.value=''});
+$('#attList').addEventListener('click',function(e){
+  var b=e.target.closest('[data-rm]');if(!b||!ui.form)return;
+  var a=ui.form.att[+b.getAttribute('data-rm')];
+  if(!window.confirm('Rimuovere l\'allegato «'+a.label+'»?'))return;
+  ui.form.att.splice(+b.getAttribute('data-rm'),1);
+  if(a.path)ui.form.removed.push(a.path);
+  renderAttList();
+});
+function fetchFile(att){
+  return fileApi({action:'open',path:att.path}).then(function(r){return fetch(r.url)}).then(function(r){
+    if(!r.ok)throw new Error('download');
+    return r.blob();
+  });
+}
+/* Il file si apre da un link toccato dall'utente: così il telefono non lo blocca come popup. */
+function openAttachment(att){
+  var seq=++viewerSeq;
+  closeViewerUrl();
+  $('#viewerTitle').textContent=att.label;$('#viewerMsg').textContent='Apro il file…';
+  $('#viewerImg').hidden=true;$('#viewerLinks').hidden=true;$('#viewer').hidden=false;
+  return fetchFile(att).then(function(blob){
+    if(seq!==viewerSeq)return;
+    viewerUrl=URL.createObjectURL(new Blob([blob],{type:att.mime}));
+    $('#viewerMsg').textContent='';
+    $('#viewerOpen').href=viewerUrl;
+    $('#viewerSave').href=viewerUrl;$('#viewerSave').download=att.label+'.'+(MIMES[att.mime]||'pdf');
+    if(/^image\//.test(att.mime)){$('#viewerImg').src=viewerUrl;$('#viewerImg').hidden=false}
+    $('#viewerLinks').hidden=false;
+  }).catch(function(e){
+    if(seq!==viewerSeq)return;
+    if(e&&e.message==='wrong_password'){$('#viewer').hidden=true;onErr(e);return}
+    $('#viewerMsg').textContent=openError(e);
+  });
+}
+function openError(){return 'Non riesco ad aprire il file: controlla la rete e riprova.'}
+function closeViewerUrl(){if(viewerUrl){URL.revokeObjectURL(viewerUrl);viewerUrl=''}}
+$('#viewerClose').addEventListener('click',function(){viewerSeq++;$('#viewer').hidden=true;$('#viewerImg').removeAttribute('src');closeViewerUrl()});
+
 function renderList(){
   var el=$('#list');
   el.innerHTML=ui.sel==='all'?listAll():(ui.sel==='oggi'?listToday():listDay(getDay(ui.sel)||state.days[0]));
@@ -867,7 +982,8 @@ function stopRow(d,sl,s,idx,total,nums){
   var h='<li class="stop dc'+(focus?' focus':'')+(done?' done':'')+(altState(sl,s)==='unpicked'?' unpicked':'')+'" style="--h:'+hueOf(d.id)+'" data-stop="'+s.id+'" tabindex="0"'+(ui.edit?' draggable="true"':'')+'>'+badge+'<div style="min-width:0"><div class="stop-top"><h4>'+esc(s.n)+'</h4><span class="tag '+s.c+'">'+esc(mv?modeLabel(s.mode):CATS[s.c])+'</span>'+(mv&&s.ov?'<span class="tag t">Notturno</span>':'')+'</div>';
   if(mv)h+='<p class="note">'+modeSwatch(s.mode)+esc(s.dur||'')+'</p>';
   if(s.t)h+='<p class="note">'+esc(s.t)+'</p>';
-  if(s.bk)h+='<p class="note bk"><strong>Prenotazione</strong> '+esc(s.bk)+(s.bu?' · <a href="'+esc(s.bu)+'" target="_blank" rel="noopener">Apri la conferma</a>':'')+'</p>';
+  if(s.bk)h+='<p class="note bk"><strong>Prenotazione</strong> '+esc(s.bk)+'</p>';
+  h+=attRow(s);
   h+='<div class="stop-actions">';
   if(s.alt)h+='<button type="button" class="btn small'+(s.pick?' primary':'')+'" data-act="choose" data-stop="'+s.id+'" aria-pressed="'+!!s.pick+'">'+(s.pick?'Scelta ✓ (annulla)':'Scelgo')+'</button>';
   if(mv){var mu=gmapsMove(s);if(mu)h+='<a href="'+mu+'" target="_blank" rel="noopener">Indicazioni su Google Maps</a>'}
@@ -1110,6 +1226,10 @@ function altRestore(sl,snap){snap.forEach(function(g){sl.stops.forEach(function(
 function doAct(a,btn){
   var id=btn.getAttribute('data-stop'),f=id?findStop(id):null,d=getDay(ui.sel);
   if(a==='done'){toggleDone(id);return}
+  if(a==='att-open'){
+    var att=f&&TripLogic.attachments(f.stop).filter(function(x){return x.id===btn.getAttribute('data-att')})[0];
+    if(att)openAttachment(att);return;
+  }
   if(a==='choose'){if(f){TripLogic.choose(f.slot,id);commit()}return}
   if(a==='add-day'){addDay();return}
   if(a==='del-day'){delDay(d);return}
@@ -1186,7 +1306,9 @@ function openForm(o,pickNow){
   $('#sheetTitle').textContent=o.mode==='edit'?'Modifica tappa':'Nuova tappa';
   $('#f-name').value=f?f.stop.n:'';
   $('#f-note').value=f?f.stop.t:'';
-  $('#f-bk').value=f&&f.stop.bk||'';$('#f-bu').value=f&&f.stop.bu||'';
+  $('#f-bk').value=f&&f.stop.bk||'';
+  ui.form.att=f?TripLogic.attachments(f.stop).map(clone):[];ui.form.added=[];ui.form.removed=[];ui.form.uploading=false;
+  $('#att-label').value='';$('#att-url').value='';$('#att-file').value='';$('#attStat').textContent='';renderAttList();
   $('#f-mode').innerHTML=MODES.map(function(m){return '<option value="'+m[0]+'"'+((f&&f.stop.mode?f.stop.mode:'train')===m[0]?' selected':'')+'>'+m[1]+'</option>'}).join('');
   $('#f-from').value=f&&f.stop.from||'';$('#f-to').value=f&&f.stop.to||'';$('#f-dur').value=f&&f.stop.dur||'';$('#f-ov').checked=!!(f&&f.stop.ov);
   $('#f-cat').innerHTML=Object.keys(CATS).map(function(k){return '<option value="'+k+'"'+(f&&f.stop.c===k?' selected':'')+'>'+CATS[k]+'</option>'}).join('');
@@ -1208,7 +1330,10 @@ function updateCoordUI(){
   s.className='coordstat'+(ok?' ok':'');
   $('#gmSearch').href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(($('#f-name').value||'')+' Japan');
 }
-function closeForm(){ui.form=null;ui.pick=false;sheet.hidden=true;sheet.classList.remove('picking');wrap.classList.remove('picking');drawMap()}
+function closeForm(){
+  /* Annullando, i file appena caricati non servono più. */
+  if(ui.form&&!ui.form.saved)(ui.form.added||[]).forEach(removeFile);
+  ui.form=null;ui.pick=false;sheet.hidden=true;sheet.classList.remove('picking');wrap.classList.remove('picking');drawMap()}
 $('#f-day').addEventListener('change',function(){fillSlots(this.value);fillAlt()});
 $('#f-slot').addEventListener('change',fillAlt);
 function updateFormKind(){var m=$('#f-cat').value==='m';$('#nameField').hidden=m;$('#mvFields').hidden=!m;$('#geoField').hidden=m}
@@ -1283,11 +1408,14 @@ function setAlt(sl,st,other){
   var o=sl.stops.filter(function(s){return s.id===other})[0];
   if(o&&!(st.alt&&o.alt===st.alt))TripLogic.link(sl,st.id,other,uid());
 }
-function setBk(st,b,u){if(b)st.bk=b;else delete st.bk;if(u)st.bu=u;else delete st.bu}
+function setBk(st,b){if(b)st.bk=b;else delete st.bk}
+function setAtt(st,list){if(list.length)st.att=list;else delete st.att;delete st.bu}
 $('#stopForm').addEventListener('submit',function(e){
   e.preventDefault();
   var fm=ui.form,altv=$('#f-alt').value,c=$('#f-cat').value,dayId=$('#f-day').value,slotId=$('#f-slot').value,note=$('#f-note').value.trim();
-  var name=$('#f-name').value.trim(),mvd=null,bkv=$('#f-bk').value.trim(),buv=$('#f-bu').value.trim();
+  var name=$('#f-name').value.trim(),mvd=null,bkv=$('#f-bk').value.trim();
+  if(fm.uploading){$('#attStat').textContent='Attendi la fine del caricamento';return}
+  if($('#att-url').value.trim()&&!addLink())return;
   if(c==='m'){
     mvd={mode:$('#f-mode').value,from:$('#f-from').value.trim(),to:$('#f-to').value.trim(),dur:$('#f-dur').value.trim(),ov:$('#f-ov').checked};
     name=mvRoute(mvd)||modeLabel(mvd.mode);
@@ -1302,16 +1430,17 @@ $('#stopForm').addEventListener('submit',function(e){
   if(fm.mode==='edit'){
     var f=findStop(fm.stopId);
     if(f){
-      f.stop.n=name;f.stop.c=c;f.stop.t=note;f.stop.lat=lat;f.stop.lng=lng;applyMv(f.stop);setBk(f.stop,bkv,buv);
+      f.stop.n=name;f.stop.c=c;f.stop.t=note;f.stop.lat=lat;f.stop.lng=lng;applyMv(f.stop);setBk(f.stop,bkv);setAtt(f.stop,fm.att);
       if(f.day.id!==d.id||f.slot.id!==sl.id){TripLogic.unlink(f.slot,f.stop.id);f.slot.stops.splice(f.slot.stops.indexOf(f.stop),1);sl.stops.push(f.stop)}
       setAlt(sl,f.stop,altv);
     }
   }else{
-    var ns={id:uid(),c:c,n:name,t:note,lat:lat,lng:lng};applyMv(ns);setBk(ns,bkv,buv);sl.stops.push(ns);
+    var ns={id:uid(),c:c,n:name,t:note,lat:lat,lng:lng};applyMv(ns);setBk(ns,bkv);setAtt(ns,fm.att);sl.stops.push(ns);
     setAlt(sl,ns,altv);
     ui.focus={day:d.id,stop:ns.id};
   }
   var go=d.id;
+  pendingRemove=pendingRemove.concat(fm.removed);fm.saved=true;
   closeForm();
   if(ui.sel!==go){ui.sel=go;setHash('g'+(dayIndex(go)+1))}
   if(lat!=null&&!ui.layers[layerOf(c)]){ui.layers[layerOf(c)]=true}
