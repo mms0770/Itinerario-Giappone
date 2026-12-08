@@ -3,13 +3,22 @@
   'use strict';
   function safeUrl(text) {
     var u = String(text == null ? '' : text).trim();
-    return /^https?:\/\/[^\s]+$/i.test(u) ? u : null;
+    if (/^https?:\/\/[^\s]+$/i.test(u)) return u;
+    /* Link scritto senza https:// (es. www.sito.it/conferma). */
+    return /^(www\.[a-z0-9-]+(\.[a-z0-9-]+)+|[a-z0-9-]+(\.[a-z0-9-]+)+\/)\S*$/i.test(u) ? 'https://' + u : null;
   }
   /* Elenco allegati; il vecchio campo bu («Link alla conferma») è il primo. */
   function attachments(stop) {
     var list = (stop.att || []).slice();
     if (stop.bu) list.unshift({ id: 'bu', label: 'Conferma', url: stop.bu });
     return list;
+  }
+  /* Riapplica aggiunte e rimozioni di allegati dopo un conflitto di salvataggio. */
+  function applyAtt(stop, change) {
+    var list = attachments(stop).filter(function (a) { return change.rm.indexOf(a.id) < 0; });
+    change.add.forEach(function (a) { if (!list.some(function (x) { return x.id === a.id; })) list.push(a); });
+    if (list.length) stop.att = list; else delete stop.att;
+    delete stop.bu;
   }
   function find(slot, id) { return slot.stops.filter(function (s) { return s.id === id; })[0]; }
   function drop(s) { delete s.alt; delete s.pick; }
@@ -70,7 +79,7 @@
     stops.forEach(function (s) { if (s.alt && (!keep[s.alt] || s.pick)) keep[s.alt] = s; });
     return stops.filter(function (s) { return !s.alt || keep[s.alt] === s; });
   }
-  var api = { safeUrl: safeUrl, attachments: attachments, normalize: normalize, link: link, unlink: unlink, choose: choose, routeStops: routeStops, blocks: blocks, move: move };
+  var api = { applyAtt: applyAtt, safeUrl: safeUrl, attachments: attachments, normalize: normalize, link: link, unlink: unlink, choose: choose, routeStops: routeStops, blocks: blocks, move: move };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TripLogic = api;
 })(this);

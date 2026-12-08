@@ -62,3 +62,17 @@ test('move scambia dentro il gruppo e scavalca il gruppo intero da fuori', () =>
   L.move(s, 'A', 1); assert.strictEqual(ids(s), 'CBA');
   L.move(s, 'C', -1); assert.strictEqual(ids(s), 'CBA');
 });
+test('link vecchi senza https diventano apribili', () => {
+  assert.strictEqual(L.safeUrl('www.x.test/conf/1'), 'https://www.x.test/conf/1');
+  assert.strictEqual(L.safeUrl('x.test/conf'), 'https://x.test/conf');
+  assert.strictEqual(L.safeUrl('codice 123'), null);
+  assert.strictEqual(L.safeUrl('javascript:alert(1)//x.test/'), null);
+});
+test('applyAtt riapplica aggiunte e rimozioni sulla versione del server', () => {
+  const st = { bu: 'https://x.test/a', att: [{ id: '1', label: 'uno', url: 'https://x.test/1' }] };
+  const ch = { add: [{ id: '2', label: 'due', path: 'p.pdf' }], rm: ['1'] };
+  L.applyAtt(st, ch); L.applyAtt(st, ch);
+  assert.deepStrictEqual(st.att.map(a => a.id), ['bu', '2']);
+  assert.strictEqual(st.bu, undefined);
+  const empty = {}; L.applyAtt(empty, { add: [], rm: ['9'] }); assert.deepStrictEqual(empty, {});
+});

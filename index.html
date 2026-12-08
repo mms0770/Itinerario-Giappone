@@ -463,7 +463,7 @@ textarea{resize:vertical;min-height:70px}
     <h2 id="viewerTitle">Allegato</h2>
     <p class="help" id="viewerMsg" role="status"></p>
     <img id="viewerImg" alt="" hidden>
-    <div class="sheet-actions"><button class="btn" type="button" id="viewerClose">Chiudi</button><div class="grp" id="viewerLinks" hidden><a class="btn gm" id="viewerSave">Salva</a><a class="btn primary gm" id="viewerOpen" target="_blank" rel="noopener">Apri il file</a></div></div>
+    <div class="sheet-actions"><button class="btn" type="button" id="viewerClose">Chiudi</button><div class="grp" id="viewerLinks" hidden><button class="btn" type="button" id="viewerShare" hidden>Condividi o apri con…</button><a class="btn gm" id="viewerSave">Salva</a><a class="btn primary gm" id="viewerOpen" target="_blank" rel="noopener">Apri il file</a></div></div>
   </div>
 </div>
 
@@ -692,15 +692,18 @@ function flushSave(){
   saveTimer=null;
   if(!dirty||!pw||!state||saving)return;
   saving=true;
-  var snap=JSON.stringify(state),pd=Object.assign({},pendingDone);
+  var snap=JSON.stringify(state),pd=Object.assign({},pendingDone),pa=Object.assign({},pendingAtt),pr=pendingRemove;
+  pendingRemove=[];
   rpc('save_trip',{pw:pw,new_data:JSON.parse(snap),base_version:serverVersion}).then(function(r){
     saving=false;serverVersion=r.version;
-    flushRemove();
+    flushRemove(pr);
+    Object.keys(pa).forEach(function(k){if(pendingAtt[k]===pa[k])delete pendingAtt[k]});
     Object.keys(pd).forEach(function(k){if(pendingDone[k]===pd[k])delete pendingDone[k]});
     if(JSON.stringify(state)!==snap){queueSave()}
     else{dirty=false;cacheWrite();setSave('ok')}
   }).catch(function(e){
     saving=false;
+    pendingRemove=pr.concat(pendingRemove);
     if(e&&e.message==='conflict'){resolveConflict();return}
     onErr(e);
   });
@@ -708,12 +711,19 @@ function flushSave(){
 function resolveConflict(){
   rpc('get_trip',{pw:pw}).then(function(r){
     if(r&&r.data&&valid(r.data)){
-      dirty=false;state=r.data;serverVersion=r.version;cacheWrite();pendingRemove=[];
+      dirty=false;state=r.data;serverVersion=r.version;cacheWrite();
       var reapplied=false;
       Object.keys(pendingDone).forEach(function(id){var f=findStop(id);if(f&&!!f.stop.done!==pendingDone[id]){f.stop.done=pendingDone[id];if(f.stop.done&&f.stop.alt&&!f.stop.pick)TripLogic.choose(f.slot,id);reapplied=true}});
+      var lost=[];
+      Object.keys(pendingAtt).forEach(function(id){
+        var f=findStop(id);
+        if(f){TripLogic.applyAtt(f.stop,pendingAtt[id]);reapplied=true}
+        else{pendingAtt[id].add.forEach(function(a){lost.push(a.label)});delete pendingAtt[id]}
+      });
+      if(lost.length)toast('Allegati non salvati, aggiungili di nuovo: '+lost.join(', '));
       if(reapplied){render();queueSave();return}
       render();setSave('ok');
-      toast("Un'altra modifica è arrivata nel frattempo. Ho caricato la versione aggiornata: rifai la tua ultima modifica.");
+      if(!lost.length)toast("Un'altra modifica è arrivata nel frattempo. Ho caricato la versione aggiornata: rifai la tua ultima modifica.");
     }
   }).catch(onErr);
 }
@@ -845,12 +855,13 @@ function modeSwatch(mode){return '<svg class="sw" viewBox="0 0 46 12" width="46"
 
 /* ---------- biglietti e allegati ---------- */
 var MIMES={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'};
-var MAX_FILE=10485760,pendingRemove=[],viewerUrl='',viewerSeq=0;
+var viewerFile=null;
+var MAX_FILE=10485760,pendingRemove=[],pendingAtt={},viewerUrl='',viewerSeq=0;
 function attRow(s){
   var h=TripLogic.attachments(s).map(function(a){
     if(a.path)return '<button type="button" class="att" data-act="att-open" data-stop="'+s.id+'" data-att="'+esc(a.id)+'">📄 '+esc(a.label)+'</button>';
     var u=TripLogic.safeUrl(a.url);
-    return u?'<a class="att" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">🎫 '+esc(a.label)+'</a>':'';
+    return u?'<a class="att" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">🎫 '+esc(a.label)+'</a>':'<span class="note">🎫 '+esc(a.label)+': '+esc(a.url)+'</span>';
   }).join('');
   return h?'<div class="atts">'+h+'</div>':'';
 }
@@ -865,9 +876,18 @@ function fileApi(body){
 }
 function removeFile(path){fileApi({action:'delete',path:path}).catch(function(){})}
 function usedPath(path){return state.days.some(function(d){return d.slots.some(function(sl){return sl.stops.some(function(s){return (s.att||[]).some(function(a){return a.path===path})})})})}
-function flushRemove(){var l=pendingRemove;pendingRemove=[];l.forEach(function(p){if(!usedPath(p))removeFile(p)})}
+/* Si cancellano solo i file la cui rimozione era nel salvataggio riuscito. */
+function flushRemove(list){list.forEach(function(p){if(!usedPath(p))removeFile(p)})}
+/* Ricorda gli allegati cambiati finché non sono salvati: servono se c'è un conflitto. */
+function noteAtt(id,before,after){
+  var has=function(l,a){return l.some(function(x){return x.id===a.id})};
+  var add=after.filter(function(a){return !has(before,a)}),rm=before.filter(function(a){return !has(after,a)}).map(function(a){return a.id});
+  if(!add.length&&!rm.length)return;
+  var old=pendingAtt[id]||{add:[],rm:[]};
+  pendingAtt[id]={add:old.add.filter(function(a){return rm.indexOf(a.id)<0}).concat(add),rm:old.rm.concat(rm)};
+}
 function renderAttList(){
-  $('#attList').innerHTML=ui.form.att.map(function(a,i){return '<div class="att-row"><span>'+(a.path?'📄 ':'🎫 ')+esc(a.label)+'</span><button type="button" class="btn small danger" data-rm="'+i+'">Rimuovi allegato</button></div>'}).join('');
+  $('#attList').innerHTML=ui.form.att.map(function(a,i){return '<div class="att-row"><span>'+(a.path?'📄 ':'🎫 ')+esc(a.label)+(!a.path&&!TripLogic.safeUrl(a.url)?': '+esc(a.url):'')+'</span><button type="button" class="btn small danger" data-rm="'+i+'">Rimuovi allegato</button></div>'}).join('');
 }
 function addLink(){
   var u=TripLogic.safeUrl($('#att-url').value);
@@ -914,7 +934,10 @@ function fetchFile(att){
     return fileApi({action:'open',path:att.path}).then(function(r){return fetch(r.url)}).then(function(r){
       if(!r.ok)throw new Error('download');
       return r.blob();
-    }).then(function(b){return FileStore.put(att.path,b).then(function(){return b})});
+    }).then(function(b){
+      if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
+      return FileStore.put(att.path,b).then(function(){return b});
+    });
   });
 }
 /* Il file si apre da un link toccato dall'utente: così il telefono non lo blocca come popup. */
@@ -931,6 +954,9 @@ function openAttachment(att){
     $('#viewerSave').href=viewerUrl;$('#viewerSave').download=att.label+'.'+(MIMES[att.mime]||'pdf');
     if(/^image\//.test(att.mime)){$('#viewerImg').src=viewerUrl;$('#viewerImg').hidden=false}
     $('#viewerLinks').hidden=false;
+    /* Su iPhone, nell'app installata, il foglio di condivisione è la via più affidabile per i PDF. */
+    try{viewerFile=new File([blob],$('#viewerSave').download,{type:att.mime})}catch(_){viewerFile=null}
+    $('#viewerShare').hidden=!(viewerFile&&navigator.canShare&&navigator.canShare({files:[viewerFile]}));
   }).catch(function(e){
     if(seq!==viewerSeq)return;
     if(e&&e.message==='wrong_password'){$('#viewer').hidden=true;onErr(e);return}
@@ -947,6 +973,7 @@ $('#clearFiles').addEventListener('click',function(){
   FileStore.clear().then(function(){toast('Copie tolte da questo telefono')}).catch(function(){toast('Non riesco a togliere le copie')});
 });
 function closeViewerUrl(){if(viewerUrl){URL.revokeObjectURL(viewerUrl);viewerUrl=''}}
+$('#viewerShare').addEventListener('click',function(){if(viewerFile)navigator.share({files:[viewerFile]}).catch(function(){})});
 $('#viewerClose').addEventListener('click',function(){viewerSeq++;$('#viewer').hidden=true;$('#viewerImg').removeAttribute('src');closeViewerUrl()});
 
 function renderList(){
@@ -1444,12 +1471,12 @@ $('#stopForm').addEventListener('submit',function(e){
   if(fm.mode==='edit'){
     var f=findStop(fm.stopId);
     if(f){
-      f.stop.n=name;f.stop.c=c;f.stop.t=note;f.stop.lat=lat;f.stop.lng=lng;applyMv(f.stop);setBk(f.stop,bkv);setAtt(f.stop,fm.att);
+      f.stop.n=name;f.stop.c=c;f.stop.t=note;f.stop.lat=lat;f.stop.lng=lng;applyMv(f.stop);setBk(f.stop,bkv);noteAtt(f.stop.id,TripLogic.attachments(f.stop),fm.att);setAtt(f.stop,fm.att);
       if(f.day.id!==d.id||f.slot.id!==sl.id){TripLogic.unlink(f.slot,f.stop.id);f.slot.stops.splice(f.slot.stops.indexOf(f.stop),1);sl.stops.push(f.stop)}
       setAlt(sl,f.stop,altv);
     }
   }else{
-    var ns={id:uid(),c:c,n:name,t:note,lat:lat,lng:lng};applyMv(ns);setBk(ns,bkv);setAtt(ns,fm.att);sl.stops.push(ns);
+    var ns={id:uid(),c:c,n:name,t:note,lat:lat,lng:lng};applyMv(ns);setBk(ns,bkv);noteAtt(ns.id,[],fm.att);setAtt(ns,fm.att);sl.stops.push(ns);
     setAlt(sl,ns,altv);
     ui.focus={day:d.id,stop:ns.id};
   }
