@@ -10,8 +10,14 @@
   /* Elenco allegati; il vecchio campo bu («Link alla conferma») è il primo. */
   function attachments(stop) {
     var list = (stop.att || []).slice();
-    if (stop.bu) list.unshift({ id: 'bu', label: 'Conferma', url: stop.bu });
+    if (stop.bu) list.unshift({ id: list.some(function (a) { return a.id === 'bu'; }) ? 'bu' + list.length : 'bu', label: 'Conferma', url: stop.bu });
     return list;
+  }
+  /* Gli id finiscono negli attributi della pagina: quelli con caratteri strani si sostituiscono. */
+  function cleanIds(trip) {
+    var n = 0;
+    function fix(o) { if (!/^[A-Za-z0-9_-]+$/.test(o.id)) o.id = 'id-' + Date.now().toString(36) + '-' + (n++); }
+    trip.days.forEach(function (d) { fix(d); d.slots.forEach(function (sl) { fix(sl); sl.stops.forEach(fix); }); });
   }
   /* Riapplica aggiunte e rimozioni di allegati dopo un conflitto di salvataggio. */
   function applyAtt(stop, change) {
@@ -79,7 +85,7 @@
     stops.forEach(function (s) { if (s.alt && (!keep[s.alt] || s.pick)) keep[s.alt] = s; });
     return stops.filter(function (s) { return !s.alt || keep[s.alt] === s; });
   }
-  var api = { applyAtt: applyAtt, safeUrl: safeUrl, attachments: attachments, normalize: normalize, link: link, unlink: unlink, choose: choose, routeStops: routeStops, blocks: blocks, move: move };
+  var api = { cleanIds: cleanIds, applyAtt: applyAtt, safeUrl: safeUrl, attachments: attachments, normalize: normalize, link: link, unlink: unlink, choose: choose, routeStops: routeStops, blocks: blocks, move: move };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TripLogic = api;
 })(this);

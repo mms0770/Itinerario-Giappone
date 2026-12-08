@@ -1,9 +1,10 @@
 // Service worker: rende l'app installabile e apribile senza rete.
 // Prima sempre la rete; la copia serve solo se la rete non risponde. Si salvano solo i file dell'app:
 // mai le risposte di Supabase (itinerario, biglietti, link temporanei).
-var CACHE = 'giappone-app-v1';
+// Quando cambiano logic.js o offline-files.js, aumentare ?v= qui e in index.html: così non si mescolano versioni.
+var CACHE = 'giappone-app-v2';
 var LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
-var FILES = ['./', 'index.html', 'config.js', 'logic.js', 'offline-files.js', 'manifest.json', 'icon.svg', LEAFLET + 'leaflet.js', LEAFLET + 'leaflet.css']
+var FILES = ['./', 'index.html', 'config.js', 'logic.js?v=2', 'offline-files.js?v=2', 'manifest.json', 'icon.svg', LEAFLET + 'leaflet.js', LEAFLET + 'leaflet.css']
   .map(function (f) { return new URL(f, self.location).href; });
 
 self.addEventListener('install', function (e) {
@@ -14,7 +15,8 @@ self.addEventListener('install', function (e) {
 });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', function (e) {
-  var req = e.request, url = req.url.split('#')[0].split('?')[0];
+  var req = e.request, url = req.url.split('#')[0];
+  if (FILES.indexOf(url) < 0 && !/\.js\?v=\d+$/.test(url)) url = url.split('?')[0];
   if (req.method !== 'GET' || FILES.indexOf(url) < 0) return;
   var copy = function () { return caches.match(url); };
   var net = fetch(req).then(function (res) {

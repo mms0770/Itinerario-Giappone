@@ -300,8 +300,8 @@ textarea{resize:vertical;min-height:70px}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="config.js"></script>
-<script src="logic.js"></script>
-<script src="offline-files.js"></script>
+<script src="logic.js?v=2"></script>
+<script src="offline-files.js?v=2"></script>
 </head>
 <body>
 <div class="app" id="app" hidden>
@@ -651,7 +651,10 @@ function takeShare(){
   }
 }
 function busy(){return ui.form||ui.editSlot||ui.editTitle||ui.pick}
+/* Pulizia di quanto arriva dall'esterno, solo per mostrarlo: si salva alla prima modifica. */
+function tidy(t){TripLogic.cleanIds(t);t.days.forEach(function(d){d.slots.forEach(TripLogic.normalize)});return t}
 function adopt(data,ver){
+  if(valid(data))tidy(data);
   if(state&&busy())return false;
   state=data;serverVersion=ver;dirty=false;cacheWrite();
   if(ui.sel!=='all'&&!getDay(ui.sel))ui.sel='all';
@@ -711,7 +714,7 @@ function flushSave(){
 function resolveConflict(){
   rpc('get_trip',{pw:pw}).then(function(r){
     if(r&&r.data&&valid(r.data)){
-      dirty=false;state=r.data;serverVersion=r.version;cacheWrite();
+      dirty=false;state=tidy(r.data);serverVersion=r.version;cacheWrite();
       var reapplied=false;
       Object.keys(pendingDone).forEach(function(id){var f=findStop(id);if(f&&!!f.stop.done!==pendingDone[id]){f.stop.done=pendingDone[id];if(f.stop.done&&f.stop.alt&&!f.stop.pick)TripLogic.choose(f.slot,id);reapplied=true}});
       var lost=[];
@@ -743,7 +746,7 @@ function openImport(mode){
   $('#importTitle').textContent=mode==='first'?"Carica l'itinerario":'Importa un backup';
   $('#importHelp').textContent=mode==='first'
     ?"Il database è vuoto. Scegli il file dell'itinerario (itinerario-iniziale.json) per caricarlo. Serve solo la prima volta."
-    :"Il file scelto sostituisce l'itinerario attuale per tutti. Prima scarica un backup se non sei sicuro.";
+    :"Il file scelto sostituisce l'itinerario attuale per tutti. Prima scarica un backup se non sei sicuro. I file dei biglietti rimossi dopo il backup non tornano.";
   $('#importSheet').hidden=false;
 }
 $('#importCancel').addEventListener('click',function(){$('#importSheet').hidden=true});
@@ -755,7 +758,7 @@ $('#importFile').addEventListener('change',function(){
     if(!valid(obj)){$('#importMsg').textContent='Il file non contiene un itinerario riconoscibile.';return}
     if(!obj.v)obj.v=2;
     if(importMode==='first')serverVersion=lastKnown;
-    state=obj;ui.sel='all';ui.focus=null;
+    state=tidy(obj);ui.sel='all';ui.focus=null;
     $('#importSheet').hidden=true;
     if(!appShown)showApp();else{render();fitCurrent(true)}
     queueSave();
@@ -784,7 +787,7 @@ function boot(){
   window.addEventListener('online',sync);
   try{pw=localStorage.getItem(PW_KEY)||''}catch(e){}
   var c=cacheRead();
-  if(c&&pw){state=c.state;serverVersion=c.version||0;dirty=!!c.dirty;showApp();setSave('wait')}
+  if(c&&pw){state=tidy(c.state);serverVersion=c.version||0;dirty=!!c.dirty;showApp();setSave('wait')}
   if(!pw){showGate('');return}
   sync();
 }
@@ -948,14 +951,16 @@ function openAttachment(att){
   $('#viewerImg').hidden=true;$('#viewerLinks').hidden=true;$('#viewer').hidden=false;
   return fetchFile(att).then(function(blob){
     if(seq!==viewerSeq)return;
-    viewerUrl=URL.createObjectURL(new Blob([blob],{type:att.mime}));
+    /* Il tipo arriva dai dati condivisi: si accettano solo quelli previsti. */
+    var mime=Object.prototype.hasOwnProperty.call(MIMES,att.mime)?att.mime:'application/octet-stream';
+    viewerUrl=URL.createObjectURL(new Blob([blob],{type:mime}));
     $('#viewerMsg').textContent='';
     $('#viewerOpen').href=viewerUrl;
     $('#viewerSave').href=viewerUrl;$('#viewerSave').download=att.label+'.'+(MIMES[att.mime]||'pdf');
-    if(/^image\//.test(att.mime)){$('#viewerImg').src=viewerUrl;$('#viewerImg').hidden=false}
+    if(/^image\//.test(mime)){$('#viewerImg').src=viewerUrl;$('#viewerImg').hidden=false}
     $('#viewerLinks').hidden=false;
     /* Su iPhone, nell'app installata, il foglio di condivisione è la via più affidabile per i PDF. */
-    try{viewerFile=new File([blob],$('#viewerSave').download,{type:att.mime})}catch(_){viewerFile=null}
+    try{viewerFile=new File([blob],$('#viewerSave').download,{type:mime})}catch(_){viewerFile=null}
     $('#viewerShare').hidden=!(viewerFile&&navigator.canShare&&navigator.canShare({files:[viewerFile]}));
   }).catch(function(e){
     if(seq!==viewerSeq)return;

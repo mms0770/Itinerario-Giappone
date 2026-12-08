@@ -76,3 +76,17 @@ test('applyAtt riapplica aggiunte e rimozioni sulla versione del server', () => 
   assert.strictEqual(st.bu, undefined);
   const empty = {}; L.applyAtt(empty, { add: [], rm: ['9'] }); assert.deepStrictEqual(empty, {});
 });
+test('due link di conferma non hanno lo stesso id', () => {
+  const ids = L.attachments({ bu: 'https://x.test/nuovo', att: [{ id: 'bu', label: 'Conferma', url: 'https://x.test/vecchio' }] }).map(a => a.id);
+  assert.strictEqual(new Set(ids).size, 2);
+});
+test('cleanIds sostituisce solo gli id non sicuri', () => {
+  const t = { days: [{ id: 'd1', slots: [{ id: 's"1', stops: [{ id: 'u-ok_1' }, { id: 'x"><img>' }, { id: 'a b' }] }] }] };
+  L.cleanIds(t);
+  const sl = t.days[0].slots[0];
+  assert.strictEqual(t.days[0].id, 'd1');
+  assert.strictEqual(sl.stops[0].id, 'u-ok_1');
+  const all = [sl.id, ...sl.stops.map(s => s.id)];
+  all.forEach(id => assert.match(id, /^[A-Za-z0-9_-]+$/));
+  assert.strictEqual(new Set(all).size, 4);
+});
