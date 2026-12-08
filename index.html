@@ -301,6 +301,7 @@ textarea{resize:vertical;min-height:70px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="config.js"></script>
 <script src="logic.js"></script>
+<script src="offline-files.js"></script>
 </head>
 <body>
 <div class="app" id="app" hidden>
@@ -347,7 +348,7 @@ textarea{resize:vertical;min-height:70px}
 
   <footer class="footer">
     <span>Le modifiche si salvano da sole. Con «Modifica» attivo puoi aggiungere, spostare e togliere tappe.</span>
-    <span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" id="backupBtn" type="button">Scarica backup</button><button class="btn small" id="restoreBtn" type="button">Importa backup</button></span>
+    <span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" id="backupBtn" type="button">Scarica backup</button><button class="btn small" id="restoreBtn" type="button">Importa backup</button><button class="btn small" id="clearFiles" type="button">Togli le copie da questo telefono</button></span>
   </footer>
 </div>
 
@@ -662,6 +663,7 @@ function onErr(e){
   var m=e&&e.message;
   if(m==='wrong_password'){
     pw='';try{localStorage.removeItem(PW_KEY)}catch(_){}
+    FileStore.clear().catch(function(){});
     $('#gatePw').value='';showGate("Parola d'ordine errata.");return;
   }
   setSave('offline');
@@ -905,10 +907,14 @@ $('#attList').addEventListener('click',function(e){
   if(a.path)ui.form.removed.push(a.path);
   renderAttList();
 });
+/* Prima la copia sul telefono, altrimenti si scarica e si salva. */
 function fetchFile(att){
-  return fileApi({action:'open',path:att.path}).then(function(r){return fetch(r.url)}).then(function(r){
-    if(!r.ok)throw new Error('download');
-    return r.blob();
+  return FileStore.get(att.path).then(function(copy){
+    if(copy)return copy;
+    return fileApi({action:'open',path:att.path}).then(function(r){return fetch(r.url)}).then(function(r){
+      if(!r.ok)throw new Error('download');
+      return r.blob();
+    }).then(function(b){return FileStore.put(att.path,b).then(function(){return b})});
   });
 }
 /* Il file si apre da un link toccato dall'utente: così il telefono non lo blocca come popup. */
@@ -931,7 +937,15 @@ function openAttachment(att){
     $('#viewerMsg').textContent=openError(e);
   });
 }
-function openError(){return 'Non riesco ad aprire il file: controlla la rete e riprova.'}
+function openError(e){
+  /* fetch senza rete fallisce con TypeError */
+  if(!navigator.onLine||(e&&e.name==='TypeError'))return 'Questo file non è ancora sul telefono: aprilo una volta con la rete.';
+  return 'Non riesco ad aprire il file: riprova.';
+}
+$('#clearFiles').addEventListener('click',function(){
+  if(!window.confirm('Togliere da questo telefono le copie dei file? Restano nell\'archivio online.'))return;
+  FileStore.clear().then(function(){toast('Copie tolte da questo telefono')}).catch(function(){toast('Non riesco a togliere le copie')});
+});
 function closeViewerUrl(){if(viewerUrl){URL.revokeObjectURL(viewerUrl);viewerUrl=''}}
 $('#viewerClose').addEventListener('click',function(){viewerSeq++;$('#viewer').hidden=true;$('#viewerImg').removeAttribute('src');closeViewerUrl()});
 
