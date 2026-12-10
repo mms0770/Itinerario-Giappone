@@ -1497,23 +1497,28 @@ $('#stopForm').addEventListener('submit',function(e){
 /* ---------- esporta, ripristina, avvisi ---------- */
 function exportText(){
   var L=[],f0=state.days[0],fl=state.days[state.days.length-1];
+  /* Testo su più righe: le righe successive restano rientrate sotto la prima, senza perdere nulla. */
+  function multi(text,pad){return String(text).replace(/\r\n?/g,'\n').split('\n').map(function(r){return r.replace(/\s+$/,'')}).join('\n'+pad)}
   L.push((state.title||'Giappone').toUpperCase()+' · '+fmtDate(f0.date,{day:'numeric',month:'long',year:'numeric'})+' – '+fmtDate(fl.date,{day:'numeric',month:'long',year:'numeric'}));
   if(state.subtitle)L.push(state.subtitle);
-  if(state.notes){L.push('');L.push(state.notes)}
+  if(state.notes){L.push('');L.push(multi(state.notes,''))}
   state.days.forEach(function(d,i){
     L.push('');L.push('GIORNO '+(i+1)+' · '+fmtDate(d.date,{weekday:'long',day:'numeric',month:'long'})+' · '+d.title+(d.area?' ('+d.area+')':''));
     d.slots.forEach(function(sl){
       L.push('  '+sl.name.toUpperCase()+' ('+sl.time+')');
-      if(sl.mezzi)L.push('  Mezzi: '+sl.mezzi);
+      if(sl.mezzi)L.push('  Mezzi: '+multi(sl.mezzi,'         '));
+      var pad='     ';
       sl.stops.forEach(function(s){
         var mark=s.done?'   ✓ ':'   - ';
         var alt=s.alt?(s.pick?' (scelta)':' (alternativa)'):'';
         if(s.c==='m'){
           var extra=[];if(s.dur)extra.push(s.dur);if(s.ov)extra.push('notturno');
-          L.push(mark+'['+modeLabel(s.mode)+'] '+s.n+(extra.length?' ('+extra.join(', ')+')':'')+(s.t?': '+s.t:''));
+          L.push(mark+'['+modeLabel(s.mode)+'] '+(s.n||mvRoute(s)||modeLabel(s.mode))+alt+(extra.length?' ('+extra.join(', ')+')':''));
         }else{
-          L.push(mark+'['+CATS[s.c]+'] '+s.n+alt+(s.t?': '+s.t:'')+(hasGeo(s)?' ('+s.lat+', '+s.lng+')':''));
+          L.push(mark+'['+(CATS[s.c]||'Tappa')+'] '+(s.n||'')+alt+(hasGeo(s)?' ('+s.lat+', '+s.lng+')':''));
         }
+        if(s.t)L.push(pad+'Note: '+multi(s.t,pad+'      '));
+        if(s.bk)L.push(pad+'Prenotazione: '+multi(s.bk,pad+'              '));
       });
     });
   });
