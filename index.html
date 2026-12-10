@@ -1506,7 +1506,7 @@ function exportText(){
     L.push('');L.push('GIORNO '+(i+1)+' · '+fmtDate(d.date,{weekday:'long',day:'numeric',month:'long'})+' · '+d.title+(d.area?' ('+d.area+')':''));
     d.slots.forEach(function(sl){
       L.push('  '+sl.name.toUpperCase()+' ('+sl.time+')');
-      if(sl.mezzi)L.push('  Mezzi: '+multi(sl.mezzi,'         '));
+      if(sl.mezzi)L.push('  Mezzi: '+multi(sl.mezzi,'  '));
       var pad='     ';
       sl.stops.forEach(function(s){
         var mark=s.done?'   ✓ ':'   - ';
@@ -1517,8 +1517,8 @@ function exportText(){
         }else{
           L.push(mark+'['+(CATS[s.c]||'Tappa')+'] '+(s.n||'')+alt+(hasGeo(s)?' ('+s.lat+', '+s.lng+')':''));
         }
-        if(s.t)L.push(pad+'Note: '+multi(s.t,pad+'      '));
-        if(s.bk)L.push(pad+'Prenotazione: '+multi(s.bk,pad+'              '));
+        if(s.t)L.push(pad+'Note: '+multi(s.t,pad));
+        if(s.bk)L.push(pad+'Prenotazione: '+multi(s.bk,pad));
       });
     });
   });
