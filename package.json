@@ -1,0 +1,8 @@
+{
+  "name": "itinerario-giappone",
+  "private": true,
+  "description": "Itinerario Giappone: pagina statica (GitHub Pages) con dati su Supabase",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

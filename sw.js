@@ -2,7 +2,7 @@
 // Prima sempre la rete; la copia serve solo se la rete non risponde. Si salvano solo i file dell'app:
 // mai le risposte di Supabase (itinerario, biglietti, link temporanei).
 // Quando cambiano logic.js o offline-files.js, aumentare ?v= qui e in index.html: così non si mescolano versioni.
-var CACHE = 'giappone-app-v2';
+var CACHE = 'giappone-app-v3';
 var LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
 var FILES = ['./', 'index.html', 'config.js', 'logic.js?v=2', 'offline-files.js?v=2', 'manifest.json', 'icon.svg', LEAFLET + 'leaflet.js', LEAFLET + 'leaflet.css']
   .map(function (f) { return new URL(f, self.location).href; });
@@ -13,7 +13,12 @@ self.addEventListener('install', function (e) {
     return Promise.all(FILES.map(function (u) { return c.add(u).catch(function () {}); }));
   }));
 });
-self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+// Le copie delle versioni precedenti si cancellano: altrimenti restano sul telefono per sempre.
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (ks) {
+    return Promise.all(ks.filter(function (k) { return k.indexOf('giappone-app-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
+});
 self.addEventListener('fetch', function (e) {
   var req = e.request, url = req.url.split('#')[0];
   if (FILES.indexOf(url) < 0 && !/\.js\?v=\d+$/.test(url)) url = url.split('?')[0];

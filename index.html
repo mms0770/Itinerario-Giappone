@@ -779,7 +779,7 @@ $('#backupBtn').addEventListener('click',function(){
 function boot(){
   if(!CFG.url||!CFG.key){
     $('#gateForm').hidden=true;
-    showGate('Manca la configurazione: compila il file config.js (vedi LEGGIMI.md).');
+    showGate('Manca la configurazione: compila il file config.js con indirizzo e chiave pubblica di Supabase.');
     return;
   }
   setInterval(function(){if(!document.hidden)sync()},POLL);
@@ -843,13 +843,19 @@ function gmapsStop(s){
   var q=hasGeo(s)?(s.lat+','+s.lng):(s.n+' Japan');
   return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);
 }
-/* Percorso del giorno su Google Maps. Con todo=true salta le tappe già fatte. */
-function gmapsDay(d,todo){
+/* Punti del percorso del giorno (luoghi e hotel con posizione), senza ripetizioni consecutive. Con todo=true salta le tappe già fatte. */
+function routePts(d,todo){
   var pts=[];d.slots.forEach(function(sl){TripLogic.routeStops(sl.stops).forEach(function(s){if(isPrimary(s.c)&&hasGeo(s)&&!(todo&&s.done))pts.push(s.lat+','+s.lng)})});
-  var out=[];pts.forEach(function(p,i){if(i===0||p!==pts[i-1])out.push(p)});
-  if(out.length<2)return '';
-  return 'https://www.google.com/maps/dir/'+out.slice(0,10).join('/');
+  return pts.filter(function(p,i){return i===0||p!==pts[i-1]});
 }
+/* Google Maps sul telefono accetta al massimo 10 punti: oltre, il percorso si ferma al decimo. */
+var MAX_ROUTE=10;
+function gmapsDay(d,todo){
+  var out=routePts(d,todo);
+  if(out.length<2)return '';
+  return 'https://www.google.com/maps/dir/'+out.slice(0,MAX_ROUTE).join('/');
+}
+function routeNote(d){return routePts(d,false).length>MAX_ROUTE?'<p class="hint">Il percorso su Google Maps comprende solo le prime '+MAX_ROUTE+' tappe con posizione.</p>':''}
 function gmapsMove(s){
   if(!s.from||!s.to||s.mode==='flight'||s.mode==='note')return '';
   return 'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(s.from+' Japan')+'&destination='+encodeURIComponent(s.to+' Japan')+'&travelmode='+(TMODE[s.mode]||'transit');
@@ -1006,6 +1012,7 @@ function listToday(){
   if(!inTrip)h+='<p class="hint">Oggi non cade nei giorni del viaggio: ti mostro '+(todayIso()<d.date?'il primo giorno':'l\'ultimo giorno')+'.</p>';
   if(pr.t)h+='<div class="prog"><div class="bar"><i style="width:'+Math.round(pr.n*100/pr.t)+'%"></i></div><span>'+pr.n+' su '+pr.t+' fatte</span></div>';
   h+='<div class="daynav">'+(route?'<a class="btn primary gm" href="'+route+'" target="_blank" rel="noopener">Percorso di oggi su Google Maps</a>':'')+(routeTodo&&routeTodo!==route?'<a class="btn gm" href="'+routeTodo+'" target="_blank" rel="noopener">Solo le tappe da fare</a>':'')+'</div>';
+  h+=routeNote(d);
   h+='<div class="daynav"><button type="button" class="btn small" data-day="'+d.id+'">Apri il giorno intero</button><button type="button" class="btn small" data-day="all">Tutti i giorni</button></div></div>';
   d.slots.forEach(function(sl){
     h+='<section class="slot" data-slot="'+sl.id+'"><div class="slot-h"><h3>'+esc(sl.name)+'</h3><span class="time">'+esc(sl.time)+'</span></div>';
@@ -1056,6 +1063,7 @@ function listDay(d){
   h+='<p class="daydate">'+esc(fmtDate(d.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))+' · '+esc(d.area)+'</p>';
   if(pr.t)h+='<div class="prog"><div class="bar"><i style="width:'+Math.round(pr.n*100/pr.t)+'%"></i></div><span>'+pr.n+' su '+pr.t+' fatte</span></div>';
   h+='<div class="daynav">'+(prev?'<button type="button" class="btn small" data-day="'+prev.id+'">← Giorno '+i+'</button>':'')+(next?'<button type="button" class="btn small" data-day="'+next.id+'">Giorno '+(i+2)+' →</button>':'')+(route?'<a class="btn small gm" href="'+route+'" target="_blank" rel="noopener">Percorso su Google Maps</a>':'')+(routeTodo&&routeTodo!==route?'<a class="btn small gm" href="'+routeTodo+'" target="_blank" rel="noopener">Percorso: solo da fare</a>':'')+'</div>';
+  h+=routeNote(d);
   h+='<div class="daynav edit-only"><button type="button" class="btn small" data-act="day-left"'+(prev?'':' disabled style="opacity:.4"')+'>← Sposta prima</button><button type="button" class="btn small" data-act="day-right"'+(next?'':' disabled style="opacity:.4"')+'>Sposta dopo →</button><button type="button" class="btn small danger" data-act="del-day">Elimina giorno</button></div></div>';
   d.slots.forEach(function(sl){
     h+='<section class="slot" data-slot="'+sl.id+'"><div class="slot-h"><h3>'+esc(sl.name)+'</h3><span class="time">'+esc(sl.time)+'</span><button type="button" class="iconbtn edit-only" data-act="edit-slot" data-slot="'+sl.id+'" aria-label="Modifica orario e mezzi">'+IC.edit+'</button></div>';
