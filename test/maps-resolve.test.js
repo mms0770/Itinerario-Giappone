@@ -53,6 +53,16 @@ test('maps.google.com e google.co.jp sono accettati', async () => {
 test('link corto senza coordinate: restituisce nome e testo dell\'indirizzo', async () => {
   const { resolve } = await load();
   const fin = 'https://www.google.com/maps?q=' + encodeURIComponent('Okamo Club, 13-4 Udagawacho, Shibuya') + '&ftid=0x1:0x2';
-  const get = mkGet({ 'https://maps.app.goo.gl/z': { status: 302, location: fin, body: '' }, [fin]: { status: 200, location: '', body: '<html></html>' } });
+  const get = mkGet({ 'https://maps.app.goo.gl/z': { status: 302, location: fin, body: '' } });
   assert.deepStrictEqual(await resolve('https://maps.app.goo.gl/z', get), { ok: true, name: 'Okamo Club', q: 'Okamo Club, 13-4 Udagawacho, Shibuya' });
+});
+test('Google rimanda alla pagina di consenso in cerchio: basta il testo di q', async () => {
+  const { resolve } = await load();
+  const fin = 'https://www.google.com/maps?q=' + encodeURIComponent('Okamo Club, 13-4 Udagawacho, Shibuya') + '&ftid=0x1:0x2';
+  const consent = 'https://consent.google.com/m?continue=' + encodeURIComponent(fin);
+  let n = 0;
+  const get = async u => { n++; return u.startsWith('https://maps.app.goo.gl') ? { status: 302, location: fin, body: '' } : { status: 302, location: consent, body: '' }; };
+  const r = await resolve('https://maps.app.goo.gl/z', get);
+  assert.deepStrictEqual([r.ok, r.name], [true, 'Okamo Club']);
+  assert.strictEqual(n, 1);
 });

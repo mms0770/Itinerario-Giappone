@@ -38,6 +38,9 @@ export async function resolve(link, get) {
     const c = coordsIn(url);
     name = nameIn(url) || name;
     if (c) return { ok: true, lat: c.lat, lng: c.lng, name };
+    /* /maps?q=Nome, indirizzo: il testo basta all'app, e la pagina non ha coordinate (a volte rimanda alla pagina di consenso). */
+    const u = new URL(url), q = (u.searchParams.get('q') || '').slice(0, 200);
+    if (u.pathname === '/maps' && q) return { ok: true, name: q.split(',')[0].trim(), q };
     const r = await get(url);
     if (r.status >= 300 && r.status < 400 && r.location) {
       let next;
@@ -50,9 +53,6 @@ export async function resolve(link, get) {
     }
     const c2 = coordsIn(r.body);
     if (c2) return { ok: true, lat: c2.lat, lng: c2.lng, name };
-    /* Il link corto di un luogo porta a /maps?q=Nome, indirizzo senza coordinate: il testo serve all'app per cercarle. */
-    const q = (new URL(url).searchParams.get('q') || '').slice(0, 200);
-    if (q && !coordsIn(q)) return { ok: true, name: q.split(',')[0].trim(), q };
     return { ok: false, error: 'no_coords' };
   }
   return { ok: false, error: 'too_many_redirects' };
