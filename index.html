@@ -300,8 +300,8 @@ textarea{resize:vertical;min-height:70px}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="config.js"></script>
-<script src="logic.js?v=2"></script>
-<script src="offline-files.js?v=2"></script>
+<script src="logic.js?v=3"></script>
+<script src="offline-files.js?v=3"></script>
 </head>
 <body>
 <div class="app" id="app" hidden>
@@ -607,10 +607,25 @@ function showApp(){
 function applyResolved(r){
   if(!ui.form)return;
   if(!r||!r.ok){$('#coordStat').textContent='Non ho trovato la posizione: tocca «Cerca il nome» oppure la mappa';$('#coordStat').className='coordstat';return}
-  ui.form.lat=+(+r.lat).toFixed(5);ui.form.lng=+(+r.lng).toFixed(5);
-  $('#f-coord').value=ui.form.lat.toFixed(5)+', '+ui.form.lng.toFixed(5);
   if(!$('#f-name').value.trim()&&r.name)$('#f-name').value=r.name;
-  updateCoordUI();drawMap();flyTo({lon:ui.form.lng,lat:ui.form.lat,z:16},true);
+  if(typeof r.lat==='number'&&typeof r.lng==='number'){setResolved(r.lat,r.lng,'');return}
+  /* Link senza coordinate: si cerca l'indirizzo su OpenStreetMap, dal più preciso al più generico. */
+  var cands=TripLogic.geoCandidates(r.q),i=0;
+  $('#coordStat').textContent='Cerco l\'indirizzo…';
+  (function next(){
+    if(!ui.form)return;
+    if(i>=cands.length){$('#coordStat').textContent='Non ho trovato la posizione: tocca «Cerca il nome» oppure la mappa';$('#coordStat').className='coordstat';return}
+    var q=cands[i++];
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=en,it&q='+encodeURIComponent(q)).then(function(x){return x.json()}).then(function(arr){
+      if(arr&&arr.length&&ui.form)setResolved(+arr[0].lat,+arr[0].lon,i>1?' (da indirizzo: controlla il segnaposto)':'');else next();
+    }).catch(next);
+  })();
+}
+function setResolved(lat,lng,note){
+  ui.form.lat=+lat.toFixed(5);ui.form.lng=+lng.toFixed(5);
+  $('#f-coord').value=ui.form.lat.toFixed(5)+', '+ui.form.lng.toFixed(5);
+  updateCoordUI();if(note){$('#coordStat').textContent='Posizione impostata'+note}
+  drawMap();flyTo({lon:ui.form.lng,lat:ui.form.lat,z:16},true);
 }
 function resolveLink(link,done){
   if(!CFG.url){done(null);return}

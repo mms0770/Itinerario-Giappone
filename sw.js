@@ -2,9 +2,9 @@
 // Prima sempre la rete; la copia serve solo se la rete non risponde. Si salvano solo i file dell'app:
 // mai le risposte di Supabase (itinerario, biglietti, link temporanei).
 // Quando cambiano logic.js o offline-files.js, aumentare ?v= qui e in index.html: così non si mescolano versioni.
-var CACHE = 'giappone-app-v3';
+var CACHE = 'giappone-app-v4';
 var LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
-var FILES = ['./', 'index.html', 'config.js', 'logic.js?v=2', 'offline-files.js?v=2', 'manifest.json', 'icon.svg', LEAFLET + 'leaflet.js', LEAFLET + 'leaflet.css']
+var FILES = ['./', 'index.html', 'config.js', 'logic.js?v=3', 'offline-files.js?v=3', 'manifest.json', 'icon.svg', LEAFLET + 'leaflet.js', LEAFLET + 'leaflet.css']
   .map(function (f) { return new URL(f, self.location).href; });
 
 self.addEventListener('install', function (e) {

@@ -85,7 +85,31 @@
     stops.forEach(function (s) { if (s.alt && (!keep[s.alt] || s.pick)) keep[s.alt] = s; });
     return stops.filter(function (s) { return !s.alt || keep[s.alt] === s; });
   }
-  var api = { cleanIds: cleanIds, applyAtt: applyAtt, safeUrl: safeUrl, attachments: attachments, normalize: normalize, link: link, unlink: unlink, choose: choose, routeStops: routeStops, blocks: blocks, move: move };
+
+  /* Dal testo di un luogo di Maps («Nome, edificio 13-4 Via, Quartiere, Città CAP, Paese») ricava ricerche di indirizzo,
+     dalla più precisa alla più generica: i nomi dei locali spesso non sono su OpenStreetMap, gli indirizzi sì. */
+  function geoCandidates(q) {
+    var text = String(q == null ? '' : q).replace(/\s+/g, ' ').trim();
+    if (!text) return [];
+    var out = [];
+    function add(t) { t = t.replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, ''); if (t && out.indexOf(t) < 0) out.push(t); }
+    var parts = text.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    var tail = parts.slice(1).filter(function (x) { return !/^(giappone|japan|日本)$/i.test(x); })
+      .map(function (x) { return x.replace(/\b\d{3}-\d{4}\b/, '').trim(); }).filter(Boolean);
+    add(text);
+    if (tail.length) {
+      var joined = tail.join(', ');
+      var m = joined.match(/(\d+(?:-\d+)+)\s+([A-Za-z][A-Za-z-]+)/);
+      var rest = tail.filter(function (x) { return /^[A-Za-z .'-]+$/.test(x); });
+      if (m) {
+        add(m[1] + ' ' + m[2] + ', ' + rest.join(', '));
+        add(m[2] + ', ' + rest.join(', '));
+      }
+      add(rest.join(', '));
+    }
+    return out;
+  }
+  var api = { geoCandidates: geoCandidates, cleanIds: cleanIds, applyAtt: applyAtt, safeUrl: safeUrl, attachments: attachments, normalize: normalize, link: link, unlink: unlink, choose: choose, routeStops: routeStops, blocks: blocks, move: move };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TripLogic = api;
 })(this);

@@ -1,5 +1,5 @@
 /* Risolve i link di Google Maps (anche quelli corti di «Condividi») in coordinate e nome. Senza dipendenze: testato con node --test. */
-const HOST = /^(maps\.app\.goo\.gl|goo\.gl|(www\.)?google\.[a-z.]+)$/;
+const HOST = /^(maps\.app\.goo\.gl|goo\.gl|([a-z0-9-]+\.)*google\.(com|co\.[a-z]{2}|[a-z]{2}))$/;
 const MAX_HOPS = 6;
 const NUM = '(-?\\d{1,3}(?:\\.\\d+)?)';
 const PATTERNS = [
@@ -44,12 +44,15 @@ export async function resolve(link, get) {
       try { next = new URL(r.location, url).href; } catch (_e) { return { ok: false, error: 'bad_redirect' }; }
       const cont = new URL(next).searchParams.get('continue');
       if (cont && /^https:\/\/consent\.google\./.test(next) && allowed(cont)) next = cont;
-      if (!allowed(next)) return { ok: false, error: 'bad_redirect' };
+      if (!allowed(next)) return { ok: false, error: 'bad_redirect', host: new URL(next).hostname };
       url = next;
       continue;
     }
     const c2 = coordsIn(r.body);
     if (c2) return { ok: true, lat: c2.lat, lng: c2.lng, name };
+    /* Il link corto di un luogo porta a /maps?q=Nome, indirizzo senza coordinate: il testo serve all'app per cercarle. */
+    const q = (new URL(url).searchParams.get('q') || '').slice(0, 200);
+    if (q && !coordsIn(q)) return { ok: true, name: q.split(',')[0].trim(), q };
     return { ok: false, error: 'no_coords' };
   }
   return { ok: false, error: 'too_many_redirects' };

@@ -34,6 +34,8 @@ test('host non Google o redirect fuori da Google: rifiutati senza fetch', async 
   assert.strictEqual((await resolve('https://evil.example/maps', get)).error, 'bad_link');
   assert.strictEqual((await resolve('http://maps.app.goo.gl/a', get)).error, 'bad_link');
   assert.strictEqual((await resolve('https://maps.app.goo.gl.evil.example/a', get)).error, 'bad_link');
+  assert.strictEqual((await resolve('https://google.evil.com/maps', get)).error, 'bad_link');
+  assert.strictEqual((await resolve('https://evilgoogle.com/maps', get)).error, 'bad_link');
   assert.strictEqual(n, 0);
   assert.strictEqual((await resolve('https://maps.app.goo.gl/a', get)).error, 'bad_redirect');
   assert.strictEqual(n, 1);
@@ -42,4 +44,15 @@ test('catena di redirect infinita: si ferma', async () => {
   const { resolve } = await load();
   const get = async u => ({ status: 302, location: u + 'a', body: '' });
   assert.strictEqual((await resolve('https://goo.gl/maps/a', get)).error, 'too_many_redirects');
+});
+test('maps.google.com e google.co.jp sono accettati', async () => {
+  const { allowed } = await load();
+  assert.ok(allowed('https://maps.google.com/maps?q=35.1,139.2'));
+  assert.ok(allowed('https://www.google.co.jp/maps/place/x'));
+});
+test('link corto senza coordinate: restituisce nome e testo dell\'indirizzo', async () => {
+  const { resolve } = await load();
+  const fin = 'https://www.google.com/maps?q=' + encodeURIComponent('Okamo Club, 13-4 Udagawacho, Shibuya') + '&ftid=0x1:0x2';
+  const get = mkGet({ 'https://maps.app.goo.gl/z': { status: 302, location: fin, body: '' }, [fin]: { status: 200, location: '', body: '<html></html>' } });
+  assert.deepStrictEqual(await resolve('https://maps.app.goo.gl/z', get), { ok: true, name: 'Okamo Club', q: 'Okamo Club, 13-4 Udagawacho, Shibuya' });
 });
