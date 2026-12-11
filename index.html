@@ -1367,6 +1367,7 @@ function fillAlt(){
   $('#f-alt').innerHTML='<option value="">Nessuna</option>'+sl.stops.filter(function(s){return s.id!==me&&s.c!=='m'}).map(function(s){return '<option value="'+s.id+'"'+(cur===s?' selected':'')+'>'+esc(s.n)+'</option>'}).join('');
 }
 function openForm(o,pickNow){
+  lastLink='';
   var f=o.mode==='edit'?findStop(o.stopId):null;
   var dayId=f?f.day.id:o.dayId,slotId=f?f.slot.id:o.slotId;
   ui.form={mode:o.mode,stopId:f?f.stop.id:null,origDay:dayId,origSlot:slotId,lat:f&&hasGeo(f.stop)?f.stop.lat:null,lng:f&&hasGeo(f.stop)?f.stop.lng:null};
@@ -1410,10 +1411,22 @@ function placeFromLink(t){var m=String(t||'').match(/\/maps\/place\/([^\/@?]+)/)
 $('#f-coord').addEventListener('input',function(){
   var c=parseCoord(this.value);
   if(c&&!$('#f-name').value.trim()){var nm=placeFromLink(this.value);if(nm){$('#f-name').value=nm}}
-  if(!c&&/goo\.gl|maps\.app/.test(this.value)){$('#coordStat').textContent='Link corto: lo trasformo in coordinate quando esci dal campo';$('#coordStat').className='coordstat'}
   if(c){ui.form.lat=c.lat;ui.form.lng=c.lng}else{ui.form.lat=null;ui.form.lng=null}
   updateCoordUI();drawMap();
   if(c)flyTo({lon:c.lng,lat:c.lat,z:16},true);
+  else{clearTimeout(linkTimer);linkTimer=setTimeout(tryResolveField,600)}
+});
+/* Link corto incollato: si risolve subito (senza aspettare invio o uscita dal campo). Lo stesso link non si risolve due volte. */
+var linkTimer=null,lastLink='';
+function tryResolveField(){
+  var t=$('#f-coord').value,u=(t.match(/https?:\/\/\S+/)||[''])[0];
+  if(!ui.form||parseCoord(t)||!/goo\.gl|maps\.app/.test(u)||u===lastLink)return;
+  lastLink=u;$('#coordStat').textContent='Cerco la posizione…';$('#coordStat').className='coordstat';
+  resolveLink(u,applyResolved);
+}
+$('#f-coord').addEventListener('keydown',function(e){
+  /* Invio qui non deve salvare la tappa: serve a cercare la posizione. */
+  if(e.key==='Enter'){e.preventDefault();clearTimeout(linkTimer);tryResolveField()}
 });
 $('#geoFind').addEventListener('click',function(){
   var q=($('#f-name').value||'').trim(),res=$('#geoRes');
@@ -1437,11 +1450,8 @@ $('#geoRes').addEventListener('click',function(e){
   this.innerHTML='';updateCoordUI();drawMap();
   flyTo({lon:ui.form.lng,lat:ui.form.lat,z:16},true);
 });
-$('#f-coord').addEventListener('change',function(){
-  var t=this.value,u=(t.match(/https?:\/\/\S+/)||[''])[0];
-  if(!parseCoord(t)&&/goo\.gl|maps\.app/.test(u)){$('#coordStat').textContent='Cerco la posizione…';resolveLink(u,applyResolved)}
-});
-$('#clearCoord').addEventListener('click',function(){ui.form.lat=null;ui.form.lng=null;$('#f-coord').value='';updateCoordUI();drawMap()});
+$('#f-coord').addEventListener('change',function(){clearTimeout(linkTimer);tryResolveField()});
+$('#clearCoord').addEventListener('click',function(){lastLink='';ui.form.lat=null;ui.form.lng=null;$('#f-coord').value='';updateCoordUI();drawMap()});
 $('#pickBtn').addEventListener('click',startPick);
 function startPick(){
   var dayId=$('#f-day').value;
