@@ -387,7 +387,7 @@ textarea{resize:vertical;min-height:70px}
       <div class="field" id="geoField">
         <label for="f-coord">Posizione sulla mappa</label>
         <div class="coordline">
-          <input id="f-coord" type="text" inputmode="decimal" autocomplete="off" placeholder="link Maps o coordinate">
+          <input id="f-coord" type="text" inputmode="text" autocomplete="off" placeholder="link Maps o coordinate">
           <button class="btn small" type="button" id="pickBtn">Tocca la mappa</button>
           <button class="btn small" type="button" id="clearCoord">Togli</button>
         </div>
@@ -604,21 +604,26 @@ function showApp(){
   setTimeout(takeShare,50);
 }
 /* Link corti di Google Maps: la funzione Supabase maps-resolve segue i reindirizzamenti e restituisce coordinate e nome. */
-function applyResolved(r){
+function noPos(why){$('#coordStat').textContent='Non ho trovato la posizione'+(why?' ('+why+')':'')+': tocca «Cerca il nome» oppure la mappa';$('#coordStat').className='coordstat'}
+function applyResolved(r,why){
   if(!ui.form)return;
-  if(!r||!r.ok){$('#coordStat').textContent='Non ho trovato la posizione: tocca «Cerca il nome» oppure la mappa';$('#coordStat').className='coordstat';return}
+  if(!r){noPos(why||'link');return}
+  if(!r.ok){noPos('link non riconosciuto'+(r.error?': '+r.error:''));return}
   if(!$('#f-name').value.trim()&&r.name)$('#f-name').value=r.name;
   if(typeof r.lat==='number'&&typeof r.lng==='number'){setResolved(r.lat,r.lng,'');return}
   /* Link senza coordinate: si cerca l'indirizzo su OpenStreetMap, dal più preciso al più generico. */
-  var cands=TripLogic.geoCandidates(r.q),i=0;
+  var cands=TripLogic.geoCandidates(r.q),i=0,err='';
   $('#coordStat').textContent='Cerco l\'indirizzo…';
   (function next(){
     if(!ui.form)return;
-    if(i>=cands.length){$('#coordStat').textContent='Non ho trovato la posizione: tocca «Cerca il nome» oppure la mappa';$('#coordStat').className='coordstat';return}
+    if(i>=cands.length){noPos(err||'indirizzo non trovato su OpenStreetMap');return}
     var q=cands[i++];
-    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=en,it&q='+encodeURIComponent(q)).then(function(x){return x.json()}).then(function(arr){
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=en,it&q='+encodeURIComponent(q)).then(function(x){
+      if(!x.ok)throw new Error('ricerca http '+x.status);
+      return x.json();
+    }).then(function(arr){
       if(arr&&arr.length&&ui.form)setResolved(+arr[0].lat,+arr[0].lon,i>1?' (da indirizzo: controlla il segnaposto)':'');else next();
-    }).catch(next);
+    }).catch(function(e){err='ricerca: '+(e&&e.message||e);next()});
   })();
 }
 function setResolved(lat,lng,note){
@@ -628,12 +633,12 @@ function setResolved(lat,lng,note){
   drawMap();flyTo({lon:ui.form.lng,lat:ui.form.lat,z:16},true);
 }
 function resolveLink(link,done){
-  if(!CFG.url){done(null);return}
-  var t=setTimeout(function(){done(null);done=function(){}},15000);
+  if(!CFG.url){done(null,'senza configurazione');return}
+  var t=setTimeout(function(){var d=done;done=function(){};d(null,'funzione: nessuna risposta')},15000);
   fetch(CFG.url+'/functions/v1/maps-resolve',{method:'POST',headers:{'content-type':'application/json',apikey:CFG.key},body:JSON.stringify({u:link})})
-    .then(function(r){return r.json()})
+    .then(function(r){if(!r.ok)throw new Error('http '+r.status);return r.json()})
     .then(function(v){clearTimeout(t);done(v)})
-    .catch(function(){clearTimeout(t);done(null)});
+    .catch(function(e){clearTimeout(t);done(null,'funzione: '+(e&&e.message||e))});
 }
 /* Condivisione da Google Maps: il link corto non ha le coordinate, quello lungo sì. */
 function mapsCoord(t){
