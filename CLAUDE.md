@@ -22,3 +22,4 @@ Web app dell'itinerario (25 dic 2026 – 5 gen 2027) di Ermes e Flavia. Claude �
 ## Comandi
 - Test: `npm test` (equivale a `node --test test/*.test.js`; `node --test test/` non funziona con Node 22).
 - Funzione server: `supabase/functions/ticket-files/`; regole in `handler.js`, testate con Node.
+- Link di Maps: la funzione `maps-resolve` (`supabase/functions/maps-resolve/`, pubblicata con verify_jwt disattivato) segue i link corti di «Condividi» e restituisce coordinate e nome; accetta solo host di Google. Regole in `handler.js`, testate con Node.

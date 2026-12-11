@@ -603,7 +603,7 @@ function showApp(){
   if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js')}catch(e){}}
   setTimeout(takeShare,50);
 }
-/* Link corti di Google Maps: il servizio risolutore (Apps Script) restituisce coordinate e nome. JSONP, quindi niente CORS. */
+/* Link corti di Google Maps: la funzione Supabase maps-resolve segue i reindirizzamenti e restituisce coordinate e nome. */
 function applyResolved(r){
   if(!ui.form)return;
   if(!r||!r.ok){$('#coordStat').textContent='Non ho trovato la posizione: tocca «Cerca il nome» oppure la mappa';$('#coordStat').className='coordstat';return}
@@ -613,14 +613,12 @@ function applyResolved(r){
   updateCoordUI();drawMap();flyTo({lon:ui.form.lng,lat:ui.form.lat,z:16},true);
 }
 function resolveLink(link,done){
-  if(!CFG.resolver){done(null);return}
-  var name='gmr'+Date.now()+Math.floor(Math.random()*1000),s=document.createElement('script'),fired=false;
-  function fin(v){if(fired)return;fired=true;delete window[name];s.remove();done(v)}
-  window[name]=fin;
-  s.onerror=function(){fin(null)};
-  s.src=CFG.resolver+(CFG.resolver.indexOf('?')>0?'&':'?')+'cb='+name+'&u='+encodeURIComponent(link);
-  document.head.appendChild(s);
-  setTimeout(function(){fin(null)},15000);
+  if(!CFG.url){done(null);return}
+  var t=setTimeout(function(){done(null);done=function(){}},15000);
+  fetch(CFG.url+'/functions/v1/maps-resolve',{method:'POST',headers:{'content-type':'application/json',apikey:CFG.key},body:JSON.stringify({u:link})})
+    .then(function(r){return r.json()})
+    .then(function(v){clearTimeout(t);done(v)})
+    .catch(function(){clearTimeout(t);done(null)});
 }
 /* Condivisione da Google Maps: il link corto non ha le coordinate, quello lungo sì. */
 function mapsCoord(t){
@@ -646,7 +644,7 @@ function takeShare(){
   if(coord){ui.form.lat=coord.lat;ui.form.lng=coord.lng;$('#f-coord').value=coord.lat.toFixed(5)+', '+coord.lng.toFixed(5);drawMap();flyTo({lon:coord.lng,lat:coord.lat,z:16},true)}
   updateCoordUI();
   if(!coord){
-    if(/goo\.gl|maps\.app/.test(link)&&CFG.resolver){$('#coordStat').textContent='Cerco la posizione…';resolveLink(link,applyResolved)}
+    if(/goo\.gl|maps\.app/.test(link)){$('#coordStat').textContent='Cerco la posizione…';resolveLink(link,applyResolved)}
     else $('#coordStat').textContent='Nessuna posizione nel link: tocca «Cerca il nome» oppure incolla il link lungo';
   }
 }
@@ -1397,7 +1395,7 @@ function placeFromLink(t){var m=String(t||'').match(/\/maps\/place\/([^\/@?]+)/)
 $('#f-coord').addEventListener('input',function(){
   var c=parseCoord(this.value);
   if(c&&!$('#f-name').value.trim()){var nm=placeFromLink(this.value);if(nm){$('#f-name').value=nm}}
-  if(!c&&/goo\.gl|maps\.app/.test(this.value)){$('#coordStat').textContent=CFG.resolver?'Link corto: lo trasformo in coordinate quando esci dal campo':'Link corto: incolla il link lungo oppure usa «Cerca il nome»';$('#coordStat').className='coordstat'}
+  if(!c&&/goo\.gl|maps\.app/.test(this.value)){$('#coordStat').textContent='Link corto: lo trasformo in coordinate quando esci dal campo';$('#coordStat').className='coordstat'}
   if(c){ui.form.lat=c.lat;ui.form.lng=c.lng}else{ui.form.lat=null;ui.form.lng=null}
   updateCoordUI();drawMap();
   if(c)flyTo({lon:c.lng,lat:c.lat,z:16},true);
@@ -1425,8 +1423,8 @@ $('#geoRes').addEventListener('click',function(e){
   flyTo({lon:ui.form.lng,lat:ui.form.lat,z:16},true);
 });
 $('#f-coord').addEventListener('change',function(){
-  var t=this.value;
-  if(!parseCoord(t)&&/goo\.gl|maps\.app/.test(t)&&CFG.resolver){$('#coordStat').textContent='Cerco la posizione…';resolveLink(t,applyResolved)}
+  var t=this.value,u=(t.match(/https?:\/\/\S+/)||[''])[0];
+  if(!parseCoord(t)&&/goo\.gl|maps\.app/.test(u)){$('#coordStat').textContent='Cerco la posizione…';resolveLink(u,applyResolved)}
 });
 $('#clearCoord').addEventListener('click',function(){ui.form.lat=null;ui.form.lng=null;$('#f-coord').value='';updateCoordUI();drawMap()});
 $('#pickBtn').addEventListener('click',startPick);
