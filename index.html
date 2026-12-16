@@ -286,6 +286,7 @@ textarea{resize:vertical;min-height:70px}
 .slot.dropempty{outline:2px dashed var(--accent);outline-offset:-2px}
 .plate.dropt{outline:2px solid var(--accent)}
 .sheet-card.wide{max-width:1000px}
+#viewerImg,#viewerPages canvas{display:block;width:100%;height:auto;margin:0 0 10px;background:#fff;border:1px solid var(--line)}
 .pctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:10px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
 .seg button{border:0;background:var(--surface);padding:6px 12px;cursor:pointer;min-height:36px;font-weight:500}
@@ -463,6 +464,7 @@ textarea{resize:vertical;min-height:70px}
     <h2 id="viewerTitle">Allegato</h2>
     <p class="help" id="viewerMsg" role="status"></p>
     <img id="viewerImg" alt="" hidden>
+    <div id="viewerPages"></div>
     <div class="sheet-actions"><button class="btn" type="button" id="viewerClose">Chiudi</button><div class="grp" id="viewerLinks" hidden><button class="btn" type="button" id="viewerShare" hidden>Condividi o apri con…</button><a class="btn gm" id="viewerSave">Salva</a><a class="btn primary gm" id="viewerOpen" target="_blank" rel="noopener">Apri il file</a></div></div>
   </div>
 </div>
@@ -972,7 +974,7 @@ function openAttachment(att){
   var seq=++viewerSeq;
   closeViewerUrl();
   $('#viewerTitle').textContent=att.label;$('#viewerMsg').textContent='Apro il file…';
-  $('#viewerImg').hidden=true;$('#viewerLinks').hidden=true;$('#viewer').hidden=false;
+  $('#viewerImg').hidden=true;$('#viewerLinks').hidden=true;$('#viewerPages').innerHTML='';$('#viewer').hidden=false;
   return fetchFile(att).then(function(blob){
     if(seq!==viewerSeq)return;
     /* Il tipo arriva dai dati condivisi: si accettano solo quelli previsti. */
@@ -982,7 +984,10 @@ function openAttachment(att){
     $('#viewerOpen').href=viewerUrl;
     $('#viewerSave').href=viewerUrl;$('#viewerSave').download=att.label+'.'+(MIMES[att.mime]||'pdf');
     if(/^image\//.test(mime)){$('#viewerImg').src=viewerUrl;$('#viewerImg').hidden=false}
+    /* Su Android il browser non mostra i PDF da un blob: li scarica ogni volta. Quindi il PDF si disegna qui. */
+    $('#viewerOpen').hidden=ANDROID;
     $('#viewerLinks').hidden=false;
+    if(mime==='application/pdf')showPdf(blob,seq);
     /* Su iPhone, nell'app installata, il foglio di condivisione è la via più affidabile per i PDF. */
     try{viewerFile=new File([blob],$('#viewerSave').download,{type:mime})}catch(_){viewerFile=null}
     $('#viewerShare').hidden=!(viewerFile&&navigator.canShare&&navigator.canShare({files:[viewerFile]}));
@@ -990,6 +995,47 @@ function openAttachment(att){
     if(seq!==viewerSeq)return;
     if(e&&e.message==='wrong_password'){$('#viewer').hidden=true;onErr(e);return}
     $('#viewerMsg').textContent=openError(e);
+  });
+}
+var ANDROID=/Android/i.test(navigator.userAgent),pdfLib=null;
+function loadPdfJs(){
+  if(!pdfLib)pdfLib=new Promise(function(ok,no){
+    var s=document.createElement('script');s.src='vendor/pdfjs/pdf.min.js';
+    s.onload=function(){window.pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdfjs/pdf.worker.min.js';ok(window.pdfjsLib)};
+    s.onerror=function(){pdfLib=null;no(new Error('pdfjs'))};
+    document.head.appendChild(s);
+  });
+  return pdfLib;
+}
+function blobBytes(b){
+  return new Promise(function(ok,no){var r=new FileReader();r.onload=function(){ok(new Uint8Array(r.result))};r.onerror=no;r.readAsArrayBuffer(b)});
+}
+/* Pagine disegnate una alla volta; risoluzione alta perché i codici QR si leggano allo scanner. */
+function showPdf(blob,seq){
+  var box=$('#viewerPages');
+  $('#viewerMsg').textContent='Preparo le pagine…';
+  Promise.all([loadPdfJs(),blobBytes(blob)]).then(function(r){
+    return r[0].getDocument({data:r[1]}).promise;
+  }).then(function(doc){
+    var w=Math.min(2400,Math.round((box.clientWidth||360)*Math.max(2,window.devicePixelRatio||1)));
+    var next=function(n){
+      if(seq!==viewerSeq){doc.destroy();return}
+      if(n>doc.numPages){$('#viewerMsg').textContent='';doc.destroy();return}
+      return doc.getPage(n).then(function(pg){
+        var vp=pg.getViewport({scale:w/pg.getViewport({scale:1}).width});
+        var c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+        c.setAttribute('aria-label','Pagina '+n+' di '+doc.numPages);
+        return pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise.then(function(){
+          if(seq===viewerSeq)box.appendChild(c);
+          return next(n+1);
+        });
+      });
+    };
+    return next(1);
+  }).catch(function(){
+    if(seq!==viewerSeq)return;
+    $('#viewerOpen').hidden=false;
+    $('#viewerMsg').textContent='Non riesco a mostrare il PDF qui: usa «Apri il file» o «Salva».';
   });
 }
 function openError(e){
@@ -1003,7 +1049,7 @@ $('#clearFiles').addEventListener('click',function(){
 });
 function closeViewerUrl(){if(viewerUrl){URL.revokeObjectURL(viewerUrl);viewerUrl=''}}
 $('#viewerShare').addEventListener('click',function(){if(viewerFile)navigator.share({files:[viewerFile]}).catch(function(){})});
-$('#viewerClose').addEventListener('click',function(){viewerSeq++;$('#viewer').hidden=true;$('#viewerImg').removeAttribute('src');closeViewerUrl()});
+$('#viewerClose').addEventListener('click',function(){viewerSeq++;$('#viewer').hidden=true;$('#viewerImg').removeAttribute('src');$('#viewerPages').innerHTML='';closeViewerUrl()});
 
 function renderList(){
   var el=$('#list');

@@ -6,6 +6,7 @@ Web app dell'itinerario (25 dic 2026 – 5 gen 2027) di Ermes e Flavia. Claude �
 - Pagina statica su GitHub Pages (`https://mms0770.github.io/itinerario-giappone/`), senza build. Codice in JavaScript ES5 senza moduli, perché giri anche su telefoni vecchi.
 - `index.html`: interfaccia, mappa Leaflet/OpenStreetMap, poster, sincronizzazione.
 - `logic.js`: logica pura di allegati e alternative; è l'unica parte con test unitari. La logica nuova va qui, con test.
+- `vendor/pdfjs/`: pdf.js 2.16.105 (build legacy, licenza Apache 2.0). Disegna i PDF dei biglietti dentro l'app, perché su Android il browser scarica i PDF invece di mostrarli. È nel service worker, quindi funziona senza rete.
 - `offline-files.js`: copie dei biglietti in IndexedDB. `sw.js`: service worker, prima la rete e poi la copia, solo per i file dell'app.
 - `config.js`: URL e chiave pubblica Supabase. Sono pubbliche per scelta: la protezione è la parola d'ordine.
 - Supabase `dkqifgsefbyjfmkpimwh`: tabella `trip` con un solo record JSON e un numero di versione; accesso solo con le RPC `get_trip` e `save_trip`. Schema in `supabase/migrations/`.
